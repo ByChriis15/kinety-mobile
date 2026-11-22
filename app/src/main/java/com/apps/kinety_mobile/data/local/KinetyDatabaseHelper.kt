@@ -166,6 +166,168 @@ class KinetyDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABAS
         }
     }
 
+    fun replaceProjectsForWorkspace(projects: List<Project>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val validIds = projects.map { it.id }.toSet()
+            // Remove projects (and cascade their modules/issues) that are not in the active workspace
+            val existingProjects = getProjects()
+            existingProjects.forEach { existing ->
+                if (existing.id !in validIds) {
+                    db.delete(TABLE_ISSUES, "project_id = ?", arrayOf(existing.id))
+                    db.delete(TABLE_MODULES, "project_id = ?", arrayOf(existing.id))
+                    db.delete(TABLE_PROJECTS, "id = ?", arrayOf(existing.id))
+                }
+            }
+            projects.forEach { proj ->
+                val cv = ContentValues().apply {
+                    put("id", proj.id)
+                    put("name", proj.name)
+                    put("key", proj.key.uppercase())
+                    put("description", proj.description)
+                    put("color", proj.color)
+                    put("icon", proj.icon)
+                    put("created_at", proj.createdAt)
+                }
+                db.insertWithOnConflict(TABLE_PROJECTS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun replaceIssuesForProject(projectId: String, issues: List<Issue>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete(TABLE_ISSUES, "project_id = ?", arrayOf(projectId))
+            issues.forEach { iss ->
+                val cv = ContentValues().apply {
+                    put("id", iss.id)
+                    put("project_id", iss.projectId)
+                    put("module_id", iss.moduleId)
+                    put("code", iss.code)
+                    put("title", iss.title)
+                    put("description", iss.description)
+                    put("status", iss.status.rawValue)
+                    put("priority", iss.priority.rawValue)
+                    put("type", iss.type.rawValue)
+                    put("assignee_name", iss.assigneeName)
+                    put("created_at", iss.createdAt)
+                    put("updated_at", iss.updatedAt)
+                }
+                db.insertWithOnConflict(TABLE_ISSUES, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun upsertIssues(issues: List<Issue>) {
+        if (issues.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            issues.forEach { iss ->
+                val cv = ContentValues().apply {
+                    put("id", iss.id)
+                    put("project_id", iss.projectId)
+                    put("module_id", iss.moduleId)
+                    put("code", iss.code)
+                    put("title", iss.title)
+                    put("description", iss.description)
+                    put("status", iss.status.rawValue)
+                    put("priority", iss.priority.rawValue)
+                    put("type", iss.type.rawValue)
+                    put("assignee_name", iss.assigneeName)
+                    put("created_at", iss.createdAt)
+                    put("updated_at", iss.updatedAt)
+                }
+                db.insertWithOnConflict(TABLE_ISSUES, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun clearWorkspaceData() {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete(TABLE_ISSUES, null, null)
+            db.delete(TABLE_MODULES, null, null)
+            db.delete(TABLE_PROJECTS, null, null)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun replaceWorkspaceCache(
+        projects: List<Project>,
+        modules: List<ProjectModule>,
+        issues: List<Issue>
+    ) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete(TABLE_ISSUES, null, null)
+            db.delete(TABLE_MODULES, null, null)
+            db.delete(TABLE_PROJECTS, null, null)
+
+            projects.forEach { proj ->
+                val cv = ContentValues().apply {
+                    put("id", proj.id)
+                    put("name", proj.name)
+                    put("key", proj.key.uppercase())
+                    put("description", proj.description)
+                    put("color", proj.color)
+                    put("icon", proj.icon)
+                    put("created_at", proj.createdAt)
+                }
+                db.insertWithOnConflict(TABLE_PROJECTS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+
+            modules.forEach { mod ->
+                val cv = ContentValues().apply {
+                    put("id", mod.id)
+                    put("project_id", mod.projectId)
+                    put("name", mod.name)
+                    put("description", mod.description)
+                    put("color", mod.color)
+                    put("sort_order", mod.sortOrder)
+                }
+                db.insertWithOnConflict(TABLE_MODULES, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+
+            issues.forEach { iss ->
+                val cv = ContentValues().apply {
+                    put("id", iss.id)
+                    put("project_id", iss.projectId)
+                    put("module_id", iss.moduleId)
+                    put("code", iss.code)
+                    put("title", iss.title)
+                    put("description", iss.description)
+                    put("status", iss.status.rawValue)
+                    put("priority", iss.priority.rawValue)
+                    put("type", iss.type.rawValue)
+                    put("assignee_name", iss.assigneeName)
+                    put("created_at", iss.createdAt)
+                    put("updated_at", iss.updatedAt)
+                }
+                db.insertWithOnConflict(TABLE_ISSUES, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun resetToSeedData() {
         val db = writableDatabase
         db.beginTransaction()

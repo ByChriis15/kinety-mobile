@@ -64,6 +64,7 @@ data class Issue(
     val status: IssueStatus = IssueStatus.TODO,
     val priority: IssuePriority = IssuePriority.MEDIUM,
     val type: IssueType = IssueType.ISSUE,
+    val assigneeId: String? = null,
     val assigneeName: String? = null,
     val assigneeEmail: String? = null,
     val createdAt: Long = System.currentTimeMillis(),

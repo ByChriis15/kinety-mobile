@@ -1,241 +1,133 @@
 package com.apps.kinety_mobile.data.repository
 
-import android.content.Context
-import com.apps.kinety_mobile.data.local.KinetyDatabaseHelper
-import com.apps.kinety_mobile.data.local.UserSessionManager
+import com.apps.kinety_mobile.data.model.AIAction
+import com.apps.kinety_mobile.data.model.AgentChat
+import com.apps.kinety_mobile.data.model.AuthMode
 import com.apps.kinety_mobile.data.model.Issue
-import com.apps.kinety_mobile.data.model.IssuePriority
 import com.apps.kinety_mobile.data.model.IssueStatus
-import com.apps.kinety_mobile.data.model.IssueType
+import com.apps.kinety_mobile.data.model.KinetyNotification
 import com.apps.kinety_mobile.data.model.Project
 import com.apps.kinety_mobile.data.model.ProjectModule
 import com.apps.kinety_mobile.data.model.User
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
+import com.apps.kinety_mobile.data.model.Workspace
+import com.apps.kinety_mobile.data.remote.ClerkAuthOutcome
+import com.apps.kinety_mobile.data.remote.ClerkOAuthStart
+import com.apps.kinety_mobile.ui.theme.AppThemeMode
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 
-class KinetyRepository(context: Context) {
+/**
+ * Single Source of Truth (SSOT) contract for the Kinety data layer.
+ * Abstracts local storage (SQLite + DataStore) and remote APIs (Kinety Go backend + Clerk).
+ */
+interface KinetyRepository {
 
-    private val dbHelper = KinetyDatabaseHelper(context.applicationContext)
-    val sessionManager = UserSessionManager(context.applicationContext)
+    // Reactive domain streams
+    val issuesFlow: StateFlow<List<Issue>>
+    val projectsFlow: StateFlow<List<Project>>
+    val workspacesFlow: StateFlow<List<Workspace>>
+    val activeWorkspaceFlow: StateFlow<Workspace?>
+    val notificationsFlow: StateFlow<List<KinetyNotification>>
+    val unreadCountFlow: StateFlow<Int>
+    val agentChatsFlow: StateFlow<List<AgentChat>>
+    val activeChatIdFlow: StateFlow<String?>
+    val aiActionsFlow: StateFlow<List<AIAction>>
+    val agentBusyFlow: StateFlow<Boolean>
+    val isSyncingFlow: StateFlow<Boolean>
+    val isLoadingIssuesFlow: StateFlow<Boolean>
 
-    private val _issuesFlow = MutableStateFlow<List<Issue>>(emptyList())
-    val issuesFlow: StateFlow<List<Issue>> = _issuesFlow.asStateFlow()
+    // Session & preferences streams
+    val themeModeFlow: Flow<AppThemeMode>
+    val isLoggedInFlow: Flow<Boolean>
+    val rememberMeFlow: Flow<Boolean>
+    val authModeFlow: Flow<AuthMode>
+    val userNameFlow: Flow<String>
+    val userEmailFlow: Flow<String>
+    val userIdFlow: Flow<String>
 
-    private val _projectsFlow = MutableStateFlow<List<Project>>(emptyList())
-    val projectsFlow: StateFlow<List<Project>> = _projectsFlow.asStateFlow()
+    suspend fun setThemeMode(mode: AppThemeMode)
+    suspend fun setLastProjectId(projectId: String?)
 
-    private var currentStatusFilter: String? = null
-    private var currentProjectFilter: String? = null
-    private var currentSearchQuery: String? = null
+    // Connection & Auth
+    suspend fun checkServerHealth(): Result<String>
+    suspend fun startClerkOAuth(strategy: String): Result<ClerkOAuthStart>
+    suspend fun completeClerkOAuth(
+        signInId: String,
+        clientToken: String,
+        rotatingTokenNonce: String?,
+        rememberMe: Boolean
+    ): Result<User>
+    suspend fun loginWithClerk(
+        email: String,
+        password: String,
+        rememberMe: Boolean
+    ): Result<ClerkAuthOutcome>
+    suspend fun signUpWithClerk(
+        fullName: String,
+        email: String,
+        password: String,
+        rememberMe: Boolean
+    ): Result<ClerkAuthOutcome>
+    suspend fun verifyClerkCode(
+        attemptId: String,
+        code: String,
+        clientToken: String,
+        isSignUp: Boolean,
+        rememberMe: Boolean
+    ): Result<User>
+    suspend fun loginWithPat(patToken: String, rememberMe: Boolean): Result<User>
+    suspend fun loginLocal(email: String, pass: String, rememberMe: Boolean): Result<User>
+    suspend fun registerLocal(name: String, email: String, pass: String): Result<User>
+    suspend fun logout()
 
-    suspend fun refreshAll() = withContext(Dispatchers.IO) {
-        refreshProjects()
-        refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
-    }
-
-    suspend fun refreshProjects() = withContext(Dispatchers.IO) {
-        val list = dbHelper.getProjects()
-        _projectsFlow.value = list
-    }
-
+    // Sync, Workspaces, Projects, Issues, Modules & Members
+    suspend fun refreshAll()
+    suspend fun switchWorkspace(workspaceId: String)
+    suspend fun loadProjectSegmentAsync(
+        projectId: String?,
+        statusFilter: String? = null,
+        searchQuery: String? = null,
+        forceRefresh: Boolean = false
+    )
+    suspend fun refreshProjects()
     suspend fun refreshIssues(
-        statusFilter: String? = currentStatusFilter,
-        projectIdFilter: String? = currentProjectFilter,
-        searchQuery: String? = currentSearchQuery
-    ) = withContext(Dispatchers.IO) {
-        currentStatusFilter = statusFilter
-        currentProjectFilter = projectIdFilter
-        currentSearchQuery = searchQuery
-        val list = dbHelper.getIssues(statusFilter, projectIdFilter, searchQuery)
-        _issuesFlow.value = list
-    }
+        statusFilter: String? = null,
+        projectIdFilter: String? = null,
+        searchQuery: String? = null
+    )
+    suspend fun getIssuesForProject(projectId: String): List<Issue>
+    suspend fun getIssueById(id: String): Issue?
+    suspend fun createIssue(issue: Issue): Boolean
+    suspend fun updateIssue(issue: Issue): Boolean
+    suspend fun updateIssueStatus(issueId: String, newStatus: IssueStatus): Boolean
+    suspend fun deleteIssue(id: String): Boolean
 
-    suspend fun getIssueById(id: String): Issue? = withContext(Dispatchers.IO) {
-        dbHelper.getIssueById(id)
-    }
+    suspend fun getProjectById(id: String): Project?
+    suspend fun createProject(project: Project): Boolean
+    suspend fun updateProject(project: Project): Boolean
+    suspend fun deleteProject(id: String): Boolean
 
-    suspend fun createIssue(issue: Issue): Boolean = withContext(Dispatchers.IO) {
-        val success = dbHelper.insertIssue(issue)
-        if (success) {
-            refreshAll()
-        }
-        success
-    }
+    suspend fun getMembersForProject(projectId: String, forceRefresh: Boolean = false): List<User>
+    suspend fun getModulesForProject(projectId: String): List<ProjectModule>
+    suspend fun getAllModules(): List<ProjectModule>
+    suspend fun createModule(module: ProjectModule): Boolean
+    suspend fun updateModule(module: ProjectModule): Boolean
+    suspend fun deleteModule(id: String): Boolean
 
-    suspend fun updateIssue(issue: Issue): Boolean = withContext(Dispatchers.IO) {
-        val success = dbHelper.updateIssue(issue)
-        if (success) {
-            refreshAll()
-        }
-        success
-    }
+    suspend fun getNextIssueCode(projectId: String): String
+    suspend fun resetSeedData()
 
-    suspend fun updateIssueStatus(issueId: String, newStatus: IssueStatus): Boolean = withContext(Dispatchers.IO) {
-        val success = dbHelper.updateIssueStatus(issueId, newStatus)
-        if (success) {
-            refreshAll()
-        }
-        success
-    }
+    // Notifications (Inbox)
+    suspend fun refreshNotifications()
+    suspend fun markNotificationRead(id: String)
+    suspend fun markAllNotificationsRead()
+    suspend fun archiveNotification(id: String, archived: Boolean)
 
-    suspend fun deleteIssue(id: String): Boolean = withContext(Dispatchers.IO) {
-        val success = dbHelper.deleteIssue(id)
-        if (success) {
-            refreshAll()
-        }
-        success
-    }
-
-    // ==========================================
-    // PROJECTS & MODULES
-    // ==========================================
-    suspend fun getProjectById(id: String): Project? = withContext(Dispatchers.IO) {
-        dbHelper.getProjectById(id)
-    }
-
-    suspend fun createProject(project: Project): Boolean = withContext(Dispatchers.IO) {
-        val success = dbHelper.insertProject(project)
-        if (success) refreshProjects()
-        success
-    }
-
-    suspend fun updateProject(project: Project): Boolean = withContext(Dispatchers.IO) {
-        val success = dbHelper.updateProject(project)
-        if (success) refreshProjects()
-        success
-    }
-
-    suspend fun deleteProject(id: String): Boolean = withContext(Dispatchers.IO) {
-        val success = dbHelper.deleteProject(id)
-        if (success) refreshAll()
-        success
-    }
-
-    suspend fun getModulesForProject(projectId: String): List<ProjectModule> = withContext(Dispatchers.IO) {
-        dbHelper.getModulesByProject(projectId)
-    }
-
-    suspend fun getAllModules(): List<ProjectModule> = withContext(Dispatchers.IO) {
-        dbHelper.getAllModules()
-    }
-
-    suspend fun createModule(module: ProjectModule): Boolean = withContext(Dispatchers.IO) {
-        dbHelper.insertModule(module)
-    }
-
-    suspend fun updateModule(module: ProjectModule): Boolean = withContext(Dispatchers.IO) {
-        dbHelper.updateModule(module)
-    }
-
-    suspend fun deleteModule(id: String): Boolean = withContext(Dispatchers.IO) {
-        val success = dbHelper.deleteModule(id)
-        if (success) refreshAll()
-        success
-    }
-
-    fun getNextIssueCode(projectId: String): String {
-        return dbHelper.getNextIssueCode(projectId)
-    }
-
-    // ==========================================
-    // AUTH & LOCAL USERS
-    // ==========================================
-    suspend fun login(email: String, pass: String, rememberMe: Boolean): Result<User> = withContext(Dispatchers.IO) {
-        val user = dbHelper.loginUser(email, pass)
-        if (user != null) {
-            sessionManager.saveSession(user.id, user.name, user.email, rememberMe)
-            Result.success(user)
-        } else {
-            Result.failure(Exception("Credenciales incorrectas"))
-        }
-    }
-
-    suspend fun register(name: String, email: String, pass: String): Result<User> = withContext(Dispatchers.IO) {
-        val result = dbHelper.registerUser(name, email, pass)
-        if (result.isSuccess) {
-            val user = result.getOrThrow()
-            sessionManager.saveSession(user.id, user.name, user.email, true)
-        }
-        result
-    }
-
-    suspend fun logout() = withContext(Dispatchers.IO) {
-        sessionManager.clearSession()
-    }
-
-    suspend fun resetSeedData() = withContext(Dispatchers.IO) {
-        dbHelper.resetToSeedData()
-        refreshAll()
-    }
-
-    // ==========================================
-    // OPTIONAL REMOTE KINETY GO BACKEND SYNC
-    // ==========================================
-    suspend fun syncWithKinetyBackend(baseUrl: String, patToken: String): Result<Int> = withContext(Dispatchers.IO) {
-        try {
-            val cleanUrl = baseUrl.trim().removeSuffix("/")
-            val url = URL("$cleanUrl/api/me/issues")
-            val conn = url.openConnection() as HttpURLConnection
-            conn.requestMethod = "GET"
-            conn.connectTimeout = 5000
-            conn.readTimeout = 5000
-            conn.setRequestProperty("Accept", "application/json")
-            if (patToken.isNotBlank()) {
-                conn.setRequestProperty("Authorization", "Bearer ${patToken.trim()}")
-            }
-
-            val code = conn.responseCode
-            if (code in 200..299) {
-                val jsonStr = conn.inputStream.bufferedReader().use { it.readText() }
-                val jsonArray = JSONArray(jsonStr)
-                var imported = 0
-
-                for (i in 0 until jsonArray.length()) {
-                    val obj = jsonArray.getJSONObject(i)
-                    val id = obj.optString("id", "iss-rem-$i")
-                    val projectId = obj.optString("project_id", "proj-kinety-core")
-                    val issueCode = obj.optString("code", "KIN-${100 + i}")
-                    val title = obj.optString("title", "Issue Remoto")
-                    val desc = obj.optString("description", "")
-                    val status = IssueStatus.fromRaw(obj.optString("status", "todo"))
-                    val priority = IssuePriority.fromRaw(obj.optString("priority", "medium"))
-                    val type = IssueType.fromRaw(obj.optString("type", "issue"))
-
-                    val existing = dbHelper.getIssueById(id)
-                    val issue = Issue(
-                        id = id,
-                        projectId = projectId,
-                        code = issueCode,
-                        title = title,
-                        description = desc,
-                        status = status,
-                        priority = priority,
-                        type = type,
-                        updatedAt = System.currentTimeMillis()
-                    )
-
-                    if (existing == null) {
-                        dbHelper.insertIssue(issue)
-                    } else {
-                        dbHelper.updateIssue(issue)
-                    }
-                    imported++
-                }
-
-                refreshAll()
-                Result.success(imported)
-            } else {
-                Result.failure(Exception("Error de servidor Kinety: Código HTTP $code"))
-            }
-        } catch (e: Exception) {
-            Result.failure(Exception("No se pudo conectar al backend de Kinety: ${e.message}"))
-        }
-    }
+    // Carion AI Agent
+    suspend fun refreshAgentChats(workspaceId: String? = null)
+    suspend fun selectAgentChat(chatId: String)
+    suspend fun startNewAgentChat()
+    suspend fun sendCarionPrompt(prompt: String): Result<AIAction>
+    suspend fun confirmCarionAction(actionId: String): Result<AIAction>
+    suspend fun cancelCarionAction(actionId: String): Result<AIAction>
 }

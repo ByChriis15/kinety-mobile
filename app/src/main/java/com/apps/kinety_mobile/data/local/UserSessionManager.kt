@@ -7,6 +7,8 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.apps.kinety_mobile.BuildConfig
+import com.apps.kinety_mobile.data.model.AuthMode
 import com.apps.kinety_mobile.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -18,14 +20,29 @@ class UserSessionManager(private val context: Context) {
     companion object {
         private val KEY_IS_LOGGED_IN = booleanPreferencesKey("is_logged_in")
         private val KEY_REMEMBER_ME = booleanPreferencesKey("remember_me")
+        private val KEY_AUTH_MODE = stringPreferencesKey("auth_mode")
         private val KEY_USER_ID = stringPreferencesKey("user_id")
         private val KEY_USER_NAME = stringPreferencesKey("user_name")
         private val KEY_USER_EMAIL = stringPreferencesKey("user_email")
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_LAST_PROJECT_ID = stringPreferencesKey("last_project_id")
-        private val KEY_BACKEND_URL = stringPreferencesKey("backend_url")
+        private val KEY_ACTIVE_WORKSPACE_ID = stringPreferencesKey("active_workspace_id")
+        private val KEY_CLERK_CLIENT_TOKEN = stringPreferencesKey("clerk_client_token")
+        private val KEY_CLERK_SESSION_ID = stringPreferencesKey("clerk_session_id")
         private val KEY_API_TOKEN = stringPreferencesKey("api_token")
     }
+
+    val backendUrl: String
+        get() = BuildConfig.KINETY_API_URL.trim().removeSuffix("/")
+
+    val clerkPublishableKey: String
+        get() = BuildConfig.CLERK_PUBLISHABLE_KEY.trim()
+
+    val isServerConfigured: Boolean
+        get() = backendUrl.isNotBlank()
+
+    val isClerkConfigured: Boolean
+        get() = backendUrl.isNotBlank() && clerkPublishableKey.isNotBlank()
 
     val isLoggedInFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[KEY_IS_LOGGED_IN] ?: false
@@ -33,6 +50,10 @@ class UserSessionManager(private val context: Context) {
 
     val rememberMeFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[KEY_REMEMBER_ME] ?: true
+    }
+
+    val authModeFlow: Flow<AuthMode> = context.dataStore.data.map { prefs ->
+        AuthMode.fromName(prefs[KEY_AUTH_MODE])
     }
 
     val userNameFlow: Flow<String> = context.dataStore.data.map { prefs ->
@@ -48,19 +69,23 @@ class UserSessionManager(private val context: Context) {
     }
 
     val themeModeFlow: Flow<AppThemeMode> = context.dataStore.data.map { prefs ->
-        when (prefs[KEY_THEME_MODE]) {
-            AppThemeMode.PEARL_SILVER.name -> AppThemeMode.PEARL_SILVER
-            AppThemeMode.SYSTEM.name -> AppThemeMode.SYSTEM
-            else -> AppThemeMode.MERLOT_NOIR
-        }
+        AppThemeMode.fromName(prefs[KEY_THEME_MODE])
     }
 
     val lastProjectIdFlow: Flow<String?> = context.dataStore.data.map { prefs ->
         prefs[KEY_LAST_PROJECT_ID]
     }
 
-    val backendUrlFlow: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[KEY_BACKEND_URL] ?: "http://10.0.2.2:8080"
+    val activeWorkspaceIdFlow: Flow<String?> = context.dataStore.data.map { prefs ->
+        prefs[KEY_ACTIVE_WORKSPACE_ID]
+    }
+
+    val clerkClientTokenFlow: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_CLERK_CLIENT_TOKEN] ?: ""
+    }
+
+    val clerkSessionIdFlow: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_CLERK_SESSION_ID] ?: ""
     }
 
     val apiTokenFlow: Flow<String> = context.dataStore.data.map { prefs ->
@@ -71,7 +96,8 @@ class UserSessionManager(private val context: Context) {
         userId: String,
         name: String,
         email: String,
-        rememberMe: Boolean
+        rememberMe: Boolean,
+        authMode: AuthMode = AuthMode.LOCAL
     ) {
         context.dataStore.edit { prefs ->
             prefs[KEY_IS_LOGGED_IN] = true
@@ -79,6 +105,23 @@ class UserSessionManager(private val context: Context) {
             prefs[KEY_USER_NAME] = name
             prefs[KEY_USER_EMAIL] = email
             prefs[KEY_REMEMBER_ME] = rememberMe
+            prefs[KEY_AUTH_MODE] = authMode.name
+        }
+    }
+
+    suspend fun saveClerkSession(
+        sessionId: String,
+        clientToken: String
+    ) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_CLERK_SESSION_ID] = sessionId
+            prefs[KEY_CLERK_CLIENT_TOKEN] = clientToken
+        }
+    }
+
+    suspend fun savePatToken(token: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_API_TOKEN] = token.trim()
         }
     }
 
@@ -98,10 +141,13 @@ class UserSessionManager(private val context: Context) {
         }
     }
 
-    suspend fun saveBackendConfig(url: String, token: String) {
+    suspend fun setActiveWorkspaceId(workspaceId: String?) {
         context.dataStore.edit { prefs ->
-            prefs[KEY_BACKEND_URL] = url.trim()
-            prefs[KEY_API_TOKEN] = token.trim()
+            if (workspaceId != null) {
+                prefs[KEY_ACTIVE_WORKSPACE_ID] = workspaceId
+            } else {
+                prefs.remove(KEY_ACTIVE_WORKSPACE_ID)
+            }
         }
     }
 
@@ -111,6 +157,11 @@ class UserSessionManager(private val context: Context) {
             prefs.remove(KEY_USER_ID)
             prefs.remove(KEY_USER_NAME)
             prefs.remove(KEY_USER_EMAIL)
+            prefs.remove(KEY_CLERK_CLIENT_TOKEN)
+            prefs.remove(KEY_CLERK_SESSION_ID)
+            prefs.remove(KEY_API_TOKEN)
+            prefs.remove(KEY_ACTIVE_WORKSPACE_ID)
+            prefs[KEY_AUTH_MODE] = AuthMode.LOCAL.name
         }
     }
 }
