@@ -1,7 +1,42 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+fun loadDotEnv(file: java.io.File): Map<String, String> {
+    if (!file.exists()) return emptyMap()
+    val result = mutableMapOf<String, String>()
+    file.readLines().forEach { rawLine ->
+        val line = rawLine.trim()
+        if (line.isEmpty() || line.startsWith("#")) return@forEach
+        val idx = line.indexOf('=')
+        if (idx <= 0) return@forEach
+        val key = line.substring(0, idx).trim()
+        val value = line.substring(idx + 1).trim()
+            .removeSurrounding("\"")
+            .removeSurrounding("'")
+        result[key] = value
+    }
+    return result
+}
+
+val dotEnv = loadDotEnv(rootProject.file(".env"))
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+fun resolveEnv(key: String): String {
+    return (dotEnv[key]
+        ?: localProps.getProperty(key)
+        ?: System.getenv(key)
+        ?: "").trim().removeSuffix("/")
+}
+
+val kinetyApiUrl: String = resolveEnv("KINETY_API_URL")
+val clerkPublishableKey: String = resolveEnv("CLERK_PUBLISHABLE_KEY")
 
 android {
     namespace = "com.apps.kinety_mobile"
@@ -17,6 +52,8 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "KINETY_API_URL", "\"$kinetyApiUrl\"")
+        buildConfigField("String", "CLERK_PUBLISHABLE_KEY", "\"$clerkPublishableKey\"")
     }
 
     buildTypes {
@@ -32,6 +69,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -49,6 +87,7 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.8.7")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.datastore:datastore-preferences:1.1.2")
     implementation("com.google.code.gson:gson:2.11.0")
 
