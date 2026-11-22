@@ -5,62 +5,84 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.apps.kinety_mobile.data.repository.KinetyRepository
+import com.apps.kinety_mobile.di.KinetyViewModelFactory
+import com.apps.kinety_mobile.ui.MainUiEvent
+import com.apps.kinety_mobile.ui.MainViewModel
+import com.apps.kinety_mobile.ui.components.CarionDrawer
 import com.apps.kinety_mobile.ui.components.KinetyBottomNav
+import com.apps.kinety_mobile.ui.components.MobileSectionsModal
 import com.apps.kinety_mobile.ui.navigation.Screen
-import com.apps.kinety_mobile.ui.screens.auth.AuthScreen
-import com.apps.kinety_mobile.ui.screens.feed.FeedScreen
-import com.apps.kinety_mobile.ui.screens.issues.IssueDetailScreen
-import com.apps.kinety_mobile.ui.screens.issues.UpsertIssueScreen
-import com.apps.kinety_mobile.ui.screens.projects.ProjectDetailScreen
-import com.apps.kinety_mobile.ui.screens.projects.ProjectsScreen
-import com.apps.kinety_mobile.ui.screens.settings.SettingsScreen
-import com.apps.kinety_mobile.ui.screens.splash.SplashScreen
-import com.apps.kinety_mobile.ui.theme.AppThemeMode
+import com.apps.kinety_mobile.ui.screens.auth.AuthRoute
+import com.apps.kinety_mobile.ui.screens.feed.FeedRoute
+import com.apps.kinety_mobile.ui.screens.inbox.InboxRoute
+import com.apps.kinety_mobile.ui.screens.issues.IssueDetailRoute
+import com.apps.kinety_mobile.ui.screens.issues.UpsertIssueRoute
+import com.apps.kinety_mobile.ui.screens.projects.ProjectDetailRoute
+import com.apps.kinety_mobile.ui.screens.projects.ProjectsRoute
+import com.apps.kinety_mobile.ui.screens.settings.SettingsRoute
+import com.apps.kinety_mobile.ui.screens.splash.SplashRoute
 import com.apps.kinety_mobile.ui.theme.KinetyTheme
 
 @Composable
 fun KinetyApp() {
-    val context = LocalContext.current
-    val repository = remember { KinetyRepository(context) }
-    val themeMode by repository.sessionManager.themeModeFlow.collectAsState(initial = AppThemeMode.MERLOT_NOIR)
+    val mainViewModel: MainViewModel = viewModel(factory = KinetyViewModelFactory.Factory)
+    val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
 
+    LaunchedEffect(Unit) {
+        mainViewModel.events.collect { event ->
+            when (event) {
+                MainUiEvent.NavigateToAuth -> {
+                    navController.navigate(Screen.Auth.route) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            }
+        }
+    }
+
     val showBottomBar = currentRoute in listOf(
+        Screen.Inbox.route,
         Screen.Feed.route,
         Screen.Projects.route,
         Screen.Settings.route
     )
 
-    KinetyTheme(themeMode = themeMode) {
+    fun navigateTopLevel(route: String) {
+        if (currentRoute != route) {
+            navController.navigate(route) {
+                popUpTo(Screen.Feed.route) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+
+    KinetyTheme(themeMode = uiState.themeMode) {
         Box(modifier = Modifier.fillMaxSize()) {
             NavHost(
                 navController = navController,
                 startDestination = Screen.Splash.route,
                 modifier = Modifier.fillMaxSize()
             ) {
-                // Splash Screen
                 composable(Screen.Splash.route) {
-                    SplashScreen(
-                        sessionManager = repository.sessionManager,
+                    SplashRoute(
                         onNavigateToAuth = {
                             navController.navigate(Screen.Auth.route) {
                                 popUpTo(Screen.Splash.route) { inclusive = true }
@@ -74,10 +96,8 @@ fun KinetyApp() {
                     )
                 }
 
-                // Auth Screen
                 composable(Screen.Auth.route) {
-                    AuthScreen(
-                        repository = repository,
+                    AuthRoute(
                         onAuthSuccess = {
                             navController.navigate(Screen.Feed.route) {
                                 popUpTo(Screen.Auth.route) { inclusive = true }
@@ -86,38 +106,38 @@ fun KinetyApp() {
                     )
                 }
 
-                // Feed Screen (Mis Issues)
-                composable(Screen.Feed.route) {
-                    FeedScreen(
-                        repository = repository,
-                        onIssueClick = { issueId ->
+                composable(Screen.Inbox.route) {
+                    InboxRoute(
+                        onOpenIssue = { issueId ->
                             navController.navigate(Screen.IssueDetail.createRoute(issueId))
-                        },
-                        onCreateIssueClick = {
-                            navController.navigate(Screen.UpsertIssue.createRoute())
                         }
                     )
                 }
 
-                // Projects Screen
+                composable(Screen.Feed.route) {
+                    FeedRoute(
+                        onIssueClick = { issueId ->
+                            navController.navigate(Screen.IssueDetail.createRoute(issueId))
+                        },
+                        onCreateIssueClick = { projectId ->
+                            navController.navigate(Screen.UpsertIssue.createRoute(projectId = projectId))
+                        }
+                    )
+                }
+
                 composable(Screen.Projects.route) {
-                    ProjectsScreen(
-                        repository = repository,
+                    ProjectsRoute(
                         onProjectClick = { projectId ->
                             navController.navigate(Screen.ProjectDetail.createRoute(projectId))
                         }
                     )
                 }
 
-                // Project Detail Screen
                 composable(
                     route = Screen.ProjectDetail.route,
                     arguments = listOf(navArgument("projectId") { type = NavType.StringType })
-                ) { backStackEntry ->
-                    val projectId = backStackEntry.arguments?.getString("projectId") ?: ""
-                    ProjectDetailScreen(
-                        projectId = projectId,
-                        repository = repository,
+                ) {
+                    ProjectDetailRoute(
                         onBack = { navController.popBackStack() },
                         onIssueClick = { issueId ->
                             navController.navigate(Screen.IssueDetail.createRoute(issueId))
@@ -128,15 +148,11 @@ fun KinetyApp() {
                     )
                 }
 
-                // Issue Detail Screen
                 composable(
                     route = Screen.IssueDetail.route,
                     arguments = listOf(navArgument("issueId") { type = NavType.StringType })
-                ) { backStackEntry ->
-                    val issueId = backStackEntry.arguments?.getString("issueId") ?: ""
-                    IssueDetailScreen(
-                        issueId = issueId,
-                        repository = repository,
+                ) {
+                    IssueDetailRoute(
                         onBack = { navController.popBackStack() },
                         onEdit = { id ->
                             navController.navigate(Screen.UpsertIssue.createRoute(issueId = id))
@@ -144,7 +160,6 @@ fun KinetyApp() {
                     )
                 }
 
-                // Upsert Issue Screen (Create / Edit)
                 composable(
                     route = Screen.UpsertIssue.route,
                     arguments = listOf(
@@ -159,22 +174,15 @@ fun KinetyApp() {
                             defaultValue = null
                         }
                     )
-                ) { backStackEntry ->
-                    val issueId = backStackEntry.arguments?.getString("issueId")
-                    val projectId = backStackEntry.arguments?.getString("projectId")
-                    UpsertIssueScreen(
-                        issueId = if (issueId.isNullOrBlank()) null else issueId,
-                        initialProjectId = if (projectId.isNullOrBlank()) null else projectId,
-                        repository = repository,
+                ) {
+                    UpsertIssueRoute(
                         onBack = { navController.popBackStack() },
                         onSaved = { navController.popBackStack() }
                     )
                 }
 
-                // Settings Screen
                 composable(Screen.Settings.route) {
-                    SettingsScreen(
-                        repository = repository,
+                    SettingsRoute(
                         onLogout = {
                             navController.navigate(Screen.Auth.route) {
                                 popUpTo(0) { inclusive = true }
@@ -184,7 +192,25 @@ fun KinetyApp() {
                 }
             }
 
-            // Floating Capsule Bottom Navigation Bar
+            // Floating Sections Popover Menu + Workspace Switcher (Stateless child)
+            if (showBottomBar) {
+                MobileSectionsModal(
+                    isOpen = uiState.isSectionsOpen,
+                    currentRoute = currentRoute ?: Screen.Feed.route,
+                    workspaces = uiState.workspaces,
+                    activeWorkspace = uiState.activeWorkspace,
+                    unreadCount = uiState.unreadCount,
+                    myIssuesCount = uiState.myActiveIssuesCount,
+                    onDismiss = mainViewModel::closeSections,
+                    onSwitchWorkspace = mainViewModel::switchWorkspace,
+                    onNavigate = { route -> navigateTopLevel(route) },
+                    onNewIssue = { navController.navigate(Screen.UpsertIssue.createRoute()) },
+                    onOpenCarion = mainViewModel::openCarion,
+                    onLogout = mainViewModel::logout
+                )
+            }
+
+            // Dual Floating Bottom Bar + Carion Bubble (Stateless child)
             AnimatedVisibility(
                 visible = showBottomBar,
                 enter = slideInVertically(initialOffsetY = { it }),
@@ -193,15 +219,35 @@ fun KinetyApp() {
             ) {
                 KinetyBottomNav(
                     currentRoute = currentRoute ?: Screen.Feed.route,
+                    unreadCount = uiState.unreadCount,
+                    myIssuesCount = uiState.myActiveIssuesCount,
+                    isSectionsOpen = uiState.isSectionsOpen,
+                    agentBusy = uiState.agentBusy,
+                    hasPendingAgentAction = uiState.hasPendingAgentAction,
                     onNavigate = { route ->
-                        if (currentRoute != route) {
-                            navController.navigate(route) {
-                                popUpTo(Screen.Feed.route) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        }
-                    }
+                        mainViewModel.closeSections()
+                        navigateTopLevel(route)
+                    },
+                    onToggleSections = mainViewModel::toggleSections,
+                    onCarionClick = mainViewModel::openCarion
+                )
+            }
+
+            // Carion AI Bottom Drawer (Stateless child - strict State Hoisting)
+            if (uiState.isCarionOpen) {
+                CarionDrawer(
+                    actions = uiState.aiActions,
+                    agentBusy = uiState.agentBusy,
+                    activeWorkspaceName = uiState.activeWorkspace?.name,
+                    promptInput = uiState.carionPromptInput,
+                    errorMessage = uiState.carionErrorMessage,
+                    onPromptChange = mainViewModel::onCarionPromptChange,
+                    onSendPrompt = { mainViewModel.sendCarionPrompt() },
+                    onSelectSuggestion = { suggestion -> mainViewModel.sendCarionPrompt(suggestion) },
+                    onConfirmAction = mainViewModel::confirmCarionAction,
+                    onCancelAction = mainViewModel::cancelCarionAction,
+                    onNewChat = mainViewModel::startNewCarionChat,
+                    onDismiss = mainViewModel::closeCarion
                 )
             }
         }

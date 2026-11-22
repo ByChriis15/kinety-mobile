@@ -2,7 +2,6 @@ package com.apps.kinety_mobile.ui.screens.issues
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,56 +40,68 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.apps.kinety_mobile.data.model.Issue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.apps.kinety_mobile.data.model.IssueStatus
-import com.apps.kinety_mobile.data.repository.KinetyRepository
+import com.apps.kinety_mobile.di.KinetyViewModelFactory
 import com.apps.kinety_mobile.ui.components.ConfirmDeleteDialog
 import com.apps.kinety_mobile.ui.components.PriorityBadge
 import com.apps.kinety_mobile.ui.components.StatusChip
 import com.apps.kinety_mobile.ui.components.StatusSelectorDialog
-import com.apps.kinety_mobile.ui.theme.MerlotPrimary
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun IssueDetailScreen(
-    issueId: String,
-    repository: KinetyRepository,
+fun IssueDetailRoute(
     onBack: () -> Unit,
     onEdit: (String) -> Unit
 ) {
-    val scope = rememberCoroutineScope()
+    val viewModel: IssueDetailViewModel = viewModel(factory = KinetyViewModelFactory.Factory)
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var issue by remember { mutableStateOf<Issue?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
-
-    var showStatusDialog by remember { mutableStateOf(false) }
-    var showDeleteDialog by remember { mutableStateOf(false) }
-
-    fun reload() {
-        scope.launch {
-            issue = repository.getIssueById(issueId)
-            isLoading = false
+    LaunchedEffect(Unit) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is IssueDetailUiEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
+                IssueDetailUiEvent.IssueDeleted -> onBack()
+            }
         }
     }
 
-    LaunchedEffect(issueId) {
-        reload()
-    }
+    IssueDetailScreen(
+        uiState = uiState,
+        snackbarHostState = snackbarHostState,
+        onBack = onBack,
+        onEdit = onEdit,
+        onUpdateStatus = viewModel::updateStatus,
+        onDeleteIssue = viewModel::deleteIssue
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun IssueDetailScreen(
+    uiState: IssueDetailUiState,
+    snackbarHostState: SnackbarHostState,
+    onBack: () -> Unit,
+    onEdit: (String) -> Unit,
+    onUpdateStatus: (IssueStatus) -> Unit,
+    onDeleteIssue: () -> Unit
+) {
+    var showStatusDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+
+    val issue = uiState.issue
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -115,7 +126,7 @@ fun IssueDetailScreen(
                 },
                 actions = {
                     if (issue != null) {
-                        IconButton(onClick = { onEdit(issue!!.id) }) {
+                        IconButton(onClick = { onEdit(issue.id) }) {
                             Icon(Icons.Default.Edit, contentDescription = "Editar", tint = MaterialTheme.colorScheme.onSurface)
                         }
                         IconButton(onClick = { showDeleteDialog = true }) {
@@ -130,7 +141,7 @@ fun IssueDetailScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
-        if (isLoading) {
+        if (uiState.isLoading) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -149,7 +160,6 @@ fun IssueDetailScreen(
                 Text("El issue no existe o fue eliminado.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            val currentIssue = issue!!
             val scrollState = rememberScrollState()
 
             Column(
@@ -159,7 +169,6 @@ fun IssueDetailScreen(
                     .verticalScroll(scrollState)
                     .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
-                // Interactive Status & Priority Card
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -182,7 +191,7 @@ fun IssueDetailScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             StatusChip(
-                                status = currentIssue.status,
+                                status = issue.status,
                                 onClick = { showStatusDialog = true }
                             )
                         }
@@ -195,16 +204,15 @@ fun IssueDetailScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(6.dp))
-                            PriorityBadge(priority = currentIssue.priority)
+                            PriorityBadge(priority = issue.priority)
                         }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                // Title
                 Text(
-                    text = currentIssue.title,
+                    text = issue.title,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground
@@ -212,7 +220,6 @@ fun IssueDetailScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Project & Module Tags
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -234,7 +241,7 @@ fun IssueDetailScreen(
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = currentIssue.projectName.ifBlank { "Proyecto" },
+                                text = issue.projectName.ifBlank { "Proyecto" },
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.Medium
@@ -242,13 +249,13 @@ fun IssueDetailScreen(
                         }
                     }
 
-                    if (!currentIssue.moduleName.isNullOrBlank()) {
+                    if (!issue.moduleName.isNullOrBlank()) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
@@ -259,7 +266,7 @@ fun IssueDetailScreen(
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = currentIssue.moduleName,
+                                    text = issue.moduleName,
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = FontWeight.Medium
@@ -271,7 +278,6 @@ fun IssueDetailScreen(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                // Description Box
                 Text(
                     text = "DESCRIPCIÓN",
                     fontSize = 11.sp,
@@ -289,7 +295,7 @@ fun IssueDetailScreen(
                         .padding(16.dp)
                 ) {
                     Text(
-                        text = if (currentIssue.description.isNotBlank()) currentIssue.description else "Sin descripción adicional.",
+                        text = if (issue.description.isNotBlank()) issue.description else "Sin descripción adicional.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         lineHeight = 22.sp
@@ -298,7 +304,6 @@ fun IssueDetailScreen(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                // Meta Information Card (Assignee, dates)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -317,7 +322,7 @@ fun IssueDetailScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = currentIssue.assigneeName ?: "Sin asignar",
+                                text = issue.assigneeName ?: "Sin asignar",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -325,7 +330,7 @@ fun IssueDetailScreen(
                         }
 
                         val dateFormat = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
-                        val formattedDate = dateFormat.format(Date(currentIssue.updatedAt))
+                        val formattedDate = dateFormat.format(Date(issue.updatedAt))
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
@@ -342,31 +347,24 @@ fun IssueDetailScreen(
         }
     }
 
-    // Status Selector Dialog
     if (showStatusDialog && issue != null) {
         StatusSelectorDialog(
-            currentStatus = issue!!.status,
+            currentStatus = issue.status,
             onStatusSelected = { newStatus ->
-                scope.launch {
-                    repository.updateIssueStatus(issue!!.id, newStatus)
-                    reload()
-                    snackbarHostState.showSnackbar("Estado cambiado a ${newStatus.displayName}")
-                }
+                showStatusDialog = false
+                onUpdateStatus(newStatus)
             },
             onDismiss = { showStatusDialog = false }
         )
     }
 
-    // Confirm Delete Dialog
     if (showDeleteDialog && issue != null) {
         ConfirmDeleteDialog(
-            title = "Eliminar ${issue!!.code}",
+            title = "Eliminar ${issue.code}",
             message = "¿Estás seguro de que deseas eliminar este issue? Esta acción no se puede deshacer.",
             onConfirm = {
-                scope.launch {
-                    repository.deleteIssue(issue!!.id)
-                    onBack()
-                }
+                showDeleteDialog = false
+                onDeleteIssue()
             },
             onDismiss = { showDeleteDialog = false }
         )

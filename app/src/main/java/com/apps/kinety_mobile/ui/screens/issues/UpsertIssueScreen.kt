@@ -16,12 +16,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,11 +40,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,99 +50,70 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.apps.kinety_mobile.data.model.Issue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.apps.kinety_mobile.data.model.IssuePriority
 import com.apps.kinety_mobile.data.model.IssueStatus
-import com.apps.kinety_mobile.data.model.IssueType
 import com.apps.kinety_mobile.data.model.Project
 import com.apps.kinety_mobile.data.model.ProjectModule
-import com.apps.kinety_mobile.data.repository.KinetyRepository
-import com.apps.kinety_mobile.ui.components.PriorityBadge
-import com.apps.kinety_mobile.ui.components.StatusChip
-import kotlinx.coroutines.launch
+import com.apps.kinety_mobile.data.model.User
+import com.apps.kinety_mobile.di.KinetyViewModelFactory
+import com.apps.kinety_mobile.ui.components.parseHexColorOrDefault
+
+@Composable
+fun UpsertIssueRoute(
+    onBack: () -> Unit,
+    onSaved: () -> Unit
+) {
+    val viewModel: UpsertIssueViewModel = viewModel(factory = KinetyViewModelFactory.Factory)
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        viewModel.events.collect { event ->
+            when (event) {
+                UpsertIssueUiEvent.Saved -> onSaved()
+            }
+        }
+    }
+
+    UpsertIssueScreen(
+        uiState = uiState,
+        onBack = onBack,
+        onSelectProject = viewModel::selectProject,
+        onSelectModule = viewModel::selectModule,
+        onSelectAssignee = viewModel::selectAssignee,
+        onTitleChange = viewModel::onTitleChange,
+        onDescriptionChange = viewModel::onDescriptionChange,
+        onSelectPriority = viewModel::selectPriority,
+        onSelectStatus = viewModel::selectStatus,
+        onSave = viewModel::saveIssue
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpsertIssueScreen(
-    issueId: String?,
-    initialProjectId: String?,
-    repository: KinetyRepository,
+    uiState: UpsertIssueUiState,
     onBack: () -> Unit,
-    onSaved: () -> Unit
+    onSelectProject: (Project) -> Unit,
+    onSelectModule: (ProjectModule?) -> Unit,
+    onSelectAssignee: (User?) -> Unit,
+    onTitleChange: (String) -> Unit,
+    onDescriptionChange: (String) -> Unit,
+    onSelectPriority: (IssuePriority) -> Unit,
+    onSelectStatus: (IssueStatus) -> Unit,
+    onSave: () -> Unit
 ) {
-    val scope = rememberCoroutineScope()
-    val isEditMode = !issueId.isNullOrBlank()
-
-    val projects by repository.projectsFlow.collectAsState()
-    var modules by remember { mutableStateOf<List<ProjectModule>>(emptyList()) }
-
-    var selectedProject by remember { mutableStateOf<Project?>(null) }
-    var selectedModule by remember { mutableStateOf<ProjectModule?>(null) }
-
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var priority by remember { mutableStateOf(IssuePriority.MEDIUM) }
-    var status by remember { mutableStateOf(IssueStatus.TODO) }
-    var type by remember { mutableStateOf(IssueType.ISSUE) }
-    var assigneeName by remember { mutableStateOf("Kevin Alonso") }
-    var code by remember { mutableStateOf("") }
-
     var isProjectDropdownExpanded by remember { mutableStateOf(false) }
     var isModuleDropdownExpanded by remember { mutableStateOf(false) }
-
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
-
-    LaunchedEffect(issueId) {
-        repository.refreshProjects()
-        if (isEditMode) {
-            val existing = repository.getIssueById(issueId!!)
-            if (existing != null) {
-                title = existing.title
-                description = existing.description
-                priority = existing.priority
-                status = existing.status
-                type = existing.type
-                assigneeName = existing.assigneeName ?: "Kevin Alonso"
-                code = existing.code
-
-                selectedProject = projects.firstOrNull { it.id == existing.projectId }
-                    ?: repository.getProjectById(existing.projectId)
-                if (selectedProject != null) {
-                    modules = repository.getModulesForProject(selectedProject!!.id)
-                    selectedModule = modules.firstOrNull { it.id == existing.moduleId }
-                }
-            }
-        } else {
-            // New Issue
-            selectedProject = if (!initialProjectId.isNullOrBlank()) {
-                projects.firstOrNull { it.id == initialProjectId }
-            } else {
-                projects.firstOrNull()
-            }
-            if (selectedProject != null) {
-                modules = repository.getModulesForProject(selectedProject!!.id)
-                selectedModule = modules.firstOrNull()
-            }
-        }
-        isLoading = false
-    }
-
-    // Refresh modules whenever project changes
-    fun onProjectChanged(proj: Project) {
-        selectedProject = proj
-        scope.launch {
-            modules = repository.getModulesForProject(proj.id)
-            selectedModule = modules.firstOrNull()
-        }
-    }
+    var isAssigneeDropdownExpanded by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = if (isEditMode) "Editar Issue" else "Nuevo Issue",
+                        text = if (uiState.isEditMode) "Editar Issue" else "Nuevo Issue",
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -158,42 +129,8 @@ fun UpsertIssueScreen(
                 },
                 actions = {
                     IconButton(
-                        onClick = {
-                            if (title.isBlank()) {
-                                errorMessage = "El título es obligatorio"
-                                return@IconButton
-                            }
-                            if (selectedProject == null) {
-                                errorMessage = "Debes seleccionar un proyecto"
-                                return@IconButton
-                            }
-
-                            scope.launch {
-                                val targetId = if (isEditMode) issueId!! else "iss-" + System.currentTimeMillis()
-                                val issue = Issue(
-                                    id = targetId,
-                                    projectId = selectedProject!!.id,
-                                    projectName = selectedProject!!.name,
-                                    projectKey = selectedProject!!.key,
-                                    moduleId = selectedModule?.id,
-                                    moduleName = selectedModule?.name,
-                                    code = code,
-                                    title = title.trim(),
-                                    description = description.trim(),
-                                    status = status,
-                                    priority = priority,
-                                    type = type,
-                                    assigneeName = assigneeName.trim()
-                                )
-
-                                if (isEditMode) {
-                                    repository.updateIssue(issue)
-                                } else {
-                                    repository.createIssue(issue)
-                                }
-                                onSaved()
-                            }
-                        }
+                        onClick = onSave,
+                        enabled = !uiState.isSaving
                     ) {
                         Icon(
                             imageVector = Icons.Default.Check,
@@ -207,7 +144,7 @@ fun UpsertIssueScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
-        if (isLoading) {
+        if (uiState.isLoading) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -251,7 +188,7 @@ fun UpsertIssueScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = selectedProject?.let { "${it.name} [${it.key}]" } ?: "Seleccionar Proyecto",
+                                text = uiState.selectedProject?.let { "${it.name} [${it.key}]" } ?: "Seleccionar Proyecto",
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.Medium
                             )
@@ -262,11 +199,11 @@ fun UpsertIssueScreen(
                             expanded = isProjectDropdownExpanded,
                             onDismissRequest = { isProjectDropdownExpanded = false }
                         ) {
-                            projects.forEach { proj ->
+                            uiState.projects.forEach { proj ->
                                 DropdownMenuItem(
                                     text = { Text("${proj.name} [${proj.key}]") },
                                     onClick = {
-                                        onProjectChanged(proj)
+                                        onSelectProject(proj)
                                         isProjectDropdownExpanded = false
                                     }
                                 )
@@ -298,7 +235,8 @@ fun UpsertIssueScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = selectedModule?.name ?: if (modules.isEmpty()) "Sin módulos disponibles" else "Ninguno",
+                                text = uiState.selectedModule?.name
+                                    ?: if (uiState.modules.isEmpty()) "Sin módulos disponibles" else "Ninguno",
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.Medium
                             )
@@ -312,15 +250,15 @@ fun UpsertIssueScreen(
                             DropdownMenuItem(
                                 text = { Text("Ninguno / General") },
                                 onClick = {
-                                    selectedModule = null
+                                    onSelectModule(null)
                                     isModuleDropdownExpanded = false
                                 }
                             )
-                            modules.forEach { mod ->
+                            uiState.modules.forEach { mod ->
                                 DropdownMenuItem(
                                     text = { Text(mod.name) },
                                     onClick = {
-                                        selectedModule = mod
+                                        onSelectModule(mod)
                                         isModuleDropdownExpanded = false
                                     }
                                 )
@@ -331,11 +269,8 @@ fun UpsertIssueScreen(
 
                 // Title Input
                 OutlinedTextField(
-                    value = title,
-                    onValueChange = {
-                        title = it
-                        errorMessage = null
-                    },
+                    value = uiState.title,
+                    onValueChange = onTitleChange,
                     label = { Text("Título del issue *") },
                     placeholder = { Text("Ej: Resolver error al guardar sesión en splash") },
                     singleLine = true,
@@ -345,8 +280,8 @@ fun UpsertIssueScreen(
 
                 // Description Input
                 OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
+                    value = uiState.description,
+                    onValueChange = onDescriptionChange,
                     label = { Text("Descripción") },
                     placeholder = { Text("Detalla el comportamiento esperado, pasos para reproducir...") },
                     minLines = 4,
@@ -370,7 +305,7 @@ fun UpsertIssueScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf(IssuePriority.URGENT, IssuePriority.HIGH, IssuePriority.MEDIUM, IssuePriority.LOW).forEach { prio ->
-                            val isSelected = priority == prio
+                            val isSelected = uiState.priority == prio
                             val bgColor = if (isSelected) prio.color.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant
                             val borderColor = if (isSelected) prio.color else MaterialTheme.colorScheme.outline
 
@@ -380,7 +315,7 @@ fun UpsertIssueScreen(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(bgColor)
                                     .border(1.dp, borderColor, RoundedCornerShape(8.dp))
-                                    .clickable { priority = prio }
+                                    .clickable { onSelectPriority(prio) }
                                     .padding(vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -410,7 +345,7 @@ fun UpsertIssueScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf(IssueStatus.BACKLOG, IssueStatus.TODO, IssueStatus.IN_PROGRESS, IssueStatus.DONE).forEach { st ->
-                            val isSelected = status == st
+                            val isSelected = uiState.status == st
                             val bgColor = if (isSelected) st.color.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant
                             val borderColor = if (isSelected) st.color else MaterialTheme.colorScheme.outline
 
@@ -420,7 +355,7 @@ fun UpsertIssueScreen(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(bgColor)
                                     .border(1.dp, borderColor, RoundedCornerShape(8.dp))
-                                    .clickable { status = st }
+                                    .clickable { onSelectStatus(st) }
                                     .padding(vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -435,19 +370,147 @@ fun UpsertIssueScreen(
                     }
                 }
 
-                // Assignee
-                OutlinedTextField(
-                    value = assigneeName,
-                    onValueChange = { assigneeName = it },
-                    label = { Text("Asignado a") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                )
-
-                if (errorMessage != null) {
+                // Assignee Selector
+                Column {
                     Text(
-                        text = errorMessage!!,
+                        text = "ASIGNADO A (Miembros del proyecto)",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                                .clickable { isAssigneeDropdownExpanded = true }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                val assignee = uiState.selectedAssignee
+                                if (assignee != null) {
+                                    val memberColor = parseHexColorOrDefault(
+                                        assignee.color,
+                                        MaterialTheme.colorScheme.primary
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(memberColor.copy(alpha = 0.22f))
+                                            .border(1.dp, memberColor.copy(alpha = 0.5f), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = assignee.initials.ifBlank { assignee.name.take(1).uppercase() },
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = memberColor
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = assignee.name,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 14.sp
+                                        )
+                                        if (assignee.email.isNotBlank()) {
+                                            Text(
+                                                text = assignee.email,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 11.sp
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.PersonOutline,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = if (uiState.isLoadingMembers) "Cargando miembros…" else "Sin asignar",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                            Icon(
+                                Icons.Default.ArrowDropDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = isAssigneeDropdownExpanded,
+                            onDismissRequest = { isAssigneeDropdownExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Sin asignar") },
+                                onClick = {
+                                    onSelectAssignee(null)
+                                    isAssigneeDropdownExpanded = false
+                                }
+                            )
+                            uiState.projectMembers.forEach { member ->
+                                val memberColor = parseHexColorOrDefault(member.color, MaterialTheme.colorScheme.primary)
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .clip(CircleShape)
+                                                    .background(memberColor.copy(alpha = 0.22f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = member.initials.ifBlank { member.name.take(1).uppercase() },
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = memberColor
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Column {
+                                                Text(member.name, fontWeight = FontWeight.Medium, fontSize = 13.5.sp)
+                                                if (member.email.isNotBlank()) {
+                                                    Text(
+                                                        member.email,
+                                                        fontSize = 11.sp,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onClick = {
+                                        onSelectAssignee(member)
+                                        isAssigneeDropdownExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (uiState.errorMessage != null) {
+                    Text(
+                        text = uiState.errorMessage,
                         color = MaterialTheme.colorScheme.error,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
@@ -456,44 +519,9 @@ fun UpsertIssueScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Save Button
                 Button(
-                    onClick = {
-                        if (title.isBlank()) {
-                            errorMessage = "El título es obligatorio"
-                            return@Button
-                        }
-                        if (selectedProject == null) {
-                            errorMessage = "Debes seleccionar un proyecto"
-                            return@Button
-                        }
-
-                        scope.launch {
-                            val targetId = if (isEditMode) issueId!! else "iss-" + System.currentTimeMillis()
-                            val issue = Issue(
-                                id = targetId,
-                                projectId = selectedProject!!.id,
-                                projectName = selectedProject!!.name,
-                                projectKey = selectedProject!!.key,
-                                moduleId = selectedModule?.id,
-                                moduleName = selectedModule?.name,
-                                code = code,
-                                title = title.trim(),
-                                description = description.trim(),
-                                status = status,
-                                priority = priority,
-                                type = type,
-                                assigneeName = assigneeName.trim()
-                            )
-
-                            if (isEditMode) {
-                                repository.updateIssue(issue)
-                            } else {
-                                repository.createIssue(issue)
-                            }
-                            onSaved()
-                        }
-                    },
+                    onClick = onSave,
+                    enabled = !uiState.isSaving,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp),
@@ -501,7 +529,7 @@ fun UpsertIssueScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
                     Text(
-                        text = if (isEditMode) "Actualizar Issue" else "Crear Issue",
+                        text = if (uiState.isEditMode) "Actualizar Issue" else "Crear Issue",
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
                     )

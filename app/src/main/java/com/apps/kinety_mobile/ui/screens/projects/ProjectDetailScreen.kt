@@ -2,7 +2,6 @@ package com.apps.kinety_mobile.ui.screens.projects
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,68 +41,75 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.apps.kinety_mobile.data.model.Issue
-import com.apps.kinety_mobile.data.model.Project
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.apps.kinety_mobile.data.model.ProjectModule
-import com.apps.kinety_mobile.data.repository.KinetyRepository
+import com.apps.kinety_mobile.di.KinetyViewModelFactory
 import com.apps.kinety_mobile.ui.components.AddModuleDialog
 import com.apps.kinety_mobile.ui.components.ConfirmDeleteDialog
 import com.apps.kinety_mobile.ui.components.IssueCard
-import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProjectDetailScreen(
-    projectId: String,
-    repository: KinetyRepository,
+fun ProjectDetailRoute(
     onBack: () -> Unit,
     onIssueClick: (String) -> Unit,
     onCreateIssueClick: (String) -> Unit
 ) {
-    val scope = rememberCoroutineScope()
+    val viewModel: ProjectDetailViewModel = viewModel(factory = KinetyViewModelFactory.Factory)
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var project by remember { mutableStateOf<Project?>(null) }
-    var modules by remember { mutableStateOf<List<ProjectModule>>(emptyList()) }
-    var issues by remember { mutableStateOf<List<Issue>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is ProjectDetailUiEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
+                ProjectDetailUiEvent.ProjectDeleted -> onBack()
+            }
+        }
+    }
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0: Issues, 1: Módulos
+    ProjectDetailScreen(
+        uiState = uiState,
+        snackbarHostState = snackbarHostState,
+        onBack = onBack,
+        onSelectTab = viewModel::selectTab,
+        onIssueClick = onIssueClick,
+        onCreateIssueClick = { onCreateIssueClick(uiState.projectId) },
+        onAddModule = viewModel::addModule,
+        onDeleteModule = viewModel::deleteModule,
+        onDeleteProject = viewModel::deleteProject
+    )
+}
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProjectDetailScreen(
+    uiState: ProjectDetailUiState,
+    snackbarHostState: SnackbarHostState,
+    onBack: () -> Unit,
+    onSelectTab: (Int) -> Unit,
+    onIssueClick: (String) -> Unit,
+    onCreateIssueClick: () -> Unit,
+    onAddModule: (name: String, description: String) -> Unit,
+    onDeleteModule: (String) -> Unit,
+    onDeleteProject: () -> Unit
+) {
     var showAddModuleDialog by remember { mutableStateOf(false) }
     var showDeleteProjectDialog by remember { mutableStateOf(false) }
     var moduleToDelete by remember { mutableStateOf<ProjectModule?>(null) }
 
-    fun reload() {
-        scope.launch {
-            project = repository.getProjectById(projectId)
-            modules = repository.getModulesForProject(projectId)
-            // Issues for this project
-            val all = repository.getIssueById("any") // trigger if needed
-            repository.refreshIssues(statusFilter = null, projectIdFilter = projectId)
-            issues = repository.issuesFlow.value.filter { it.projectId == projectId }
-            isLoading = false
-        }
-    }
-
-    LaunchedEffect(projectId) {
-        reload()
-        repository.sessionManager.setLastProjectId(projectId)
-    }
+    val project = uiState.project
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -121,7 +126,7 @@ fun ProjectDetailScreen(
                         )
                         if (project != null) {
                             Text(
-                                text = "CLAVE: ${project!!.key}",
+                                text = "CLAVE: ${project.key}",
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.primary
@@ -153,8 +158,8 @@ fun ProjectDetailScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
-                    if (selectedTab == 0) {
-                        onCreateIssueClick(projectId)
+                    if (uiState.selectedTab == 0) {
+                        onCreateIssueClick()
                     } else {
                         showAddModuleDialog = true
                     }
@@ -166,13 +171,13 @@ fun ProjectDetailScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
-                    contentDescription = if (selectedTab == 0) "Nuevo Issue" else "Nuevo Módulo"
+                    contentDescription = if (uiState.selectedTab == 0) "Nuevo Issue" else "Nuevo Módulo"
                 )
             }
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
-        if (isLoading) {
+        if (uiState.isLoading) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -196,44 +201,42 @@ fun ProjectDetailScreen(
                     .fillMaxSize()
                     .padding(padding)
             ) {
-                // Tab Row: Issues vs Módulos
                 TabRow(
-                    selectedTabIndex = selectedTab,
+                    selectedTabIndex = uiState.selectedTab,
                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
                     contentColor = MaterialTheme.colorScheme.primary,
                     indicator = { tabPositions ->
                         SecondaryIndicator(
-                            Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
+                            Modifier.tabIndicatorOffset(tabPositions[uiState.selectedTab]),
                             color = MaterialTheme.colorScheme.primary
                         )
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Tab(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
+                        selected = uiState.selectedTab == 0,
+                        onClick = { onSelectTab(0) },
                         text = {
                             Text(
-                                "Issues (${issues.size})",
-                                fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal
+                                "Issues (${uiState.issues.size})",
+                                fontWeight = if (uiState.selectedTab == 0) FontWeight.Bold else FontWeight.Normal
                             )
                         }
                     )
                     Tab(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
+                        selected = uiState.selectedTab == 1,
+                        onClick = { onSelectTab(1) },
                         text = {
                             Text(
-                                "Módulos (${modules.size})",
-                                fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal
+                                "Módulos (${uiState.modules.size})",
+                                fontWeight = if (uiState.selectedTab == 1) FontWeight.Bold else FontWeight.Normal
                             )
                         }
                     )
                 }
 
-                if (selectedTab == 0) {
-                    // Issues List for this project
-                    if (issues.isEmpty()) {
+                if (uiState.selectedTab == 0) {
+                    if (uiState.issues.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -252,7 +255,7 @@ fun ProjectDetailScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            items(items = issues, key = { it.id }) { iss ->
+                            items(items = uiState.issues, key = { it.id }) { iss ->
                                 IssueCard(
                                     issue = iss,
                                     onClick = { onIssueClick(iss.id) }
@@ -261,8 +264,7 @@ fun ProjectDetailScreen(
                         }
                     }
                 } else {
-                    // Modules List
-                    if (modules.isEmpty()) {
+                    if (uiState.modules.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -281,7 +283,7 @@ fun ProjectDetailScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            items(items = modules, key = { it.id }) { mod ->
+                            items(items = uiState.modules, key = { it.id }) { mod ->
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -359,36 +361,20 @@ fun ProjectDetailScreen(
 
     if (showAddModuleDialog && project != null) {
         AddModuleDialog(
-            projectName = project!!.name,
-            onAdd = { name, desc ->
-                scope.launch {
-                    val newMod = ProjectModule(
-                        id = "mod-" + System.currentTimeMillis(),
-                        projectId = project!!.id,
-                        name = name,
-                        description = desc
-                    )
-                    repository.createModule(newMod)
-                    reload()
-                    snackbarHostState.showSnackbar("Módulo agregado")
-                }
-            },
+            projectName = project.name,
+            onAdd = onAddModule,
             onDismiss = { showAddModuleDialog = false }
         )
     }
 
     if (moduleToDelete != null) {
+        val target = moduleToDelete!!
         ConfirmDeleteDialog(
-            title = "Eliminar ${moduleToDelete!!.name}",
+            title = "Eliminar ${target.name}",
             message = "¿Deseas eliminar este módulo? Los issues asociados no se perderán pero quedarán sin módulo asignado.",
             onConfirm = {
-                val mod = moduleToDelete!!
-                scope.launch {
-                    repository.deleteModule(mod.id)
-                    moduleToDelete = null
-                    reload()
-                    snackbarHostState.showSnackbar("Módulo eliminado")
-                }
+                moduleToDelete = null
+                onDeleteModule(target.id)
             },
             onDismiss = { moduleToDelete = null }
         )
@@ -396,13 +382,11 @@ fun ProjectDetailScreen(
 
     if (showDeleteProjectDialog && project != null) {
         ConfirmDeleteDialog(
-            title = "Eliminar ${project!!.name}",
+            title = "Eliminar ${project.name}",
             message = "¡ADVERTENCIA! Se eliminarán todos los módulos e issues asociados a este proyecto. ¿Continuar?",
             onConfirm = {
-                scope.launch {
-                    repository.deleteProject(project!!.id)
-                    onBack()
-                }
+                showDeleteProjectDialog = false
+                onDeleteProject()
             },
             onDismiss = { showDeleteProjectDialog = false }
         )

@@ -11,16 +11,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,36 +28,40 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.apps.kinety_mobile.data.local.UserSessionManager
-import com.apps.kinety_mobile.ui.navigation.Screen
-import com.apps.kinety_mobile.ui.theme.MerlotAccentDark
-import com.apps.kinety_mobile.ui.theme.MerlotPrimary
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.apps.kinety_mobile.di.KinetyViewModelFactory
+import com.apps.kinety_mobile.ui.components.KinetyFoxLogo
+import com.apps.kinety_mobile.ui.theme.LocalKinetyColors
 
 @Composable
-fun SplashScreen(
-    sessionManager: UserSessionManager,
+fun SplashRoute(
     onNavigateToAuth: () -> Unit,
     onNavigateToFeed: () -> Unit
 ) {
-    val scale = remember { Animatable(0.7f) }
+    val viewModel: SplashViewModel = viewModel(factory = KinetyViewModelFactory.Factory)
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(uiState.destination) {
+        when (uiState.destination) {
+            SplashDestination.FEED -> onNavigateToFeed()
+            SplashDestination.AUTH -> onNavigateToAuth()
+            SplashDestination.LOADING -> Unit
+        }
+    }
+
+    SplashScreen()
+}
+
+@Composable
+fun SplashScreen() {
+    val extra = LocalKinetyColors.current
+    val scale = remember { Animatable(0.75f) }
     val alpha = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        scale.animateTo(1f, animationSpec = tween(700))
-        alpha.animateTo(1f, animationSpec = tween(500))
-
-        delay(900) // Brand exposure
-
-        val isLoggedIn = sessionManager.isLoggedInFlow.first()
-        val rememberMe = sessionManager.rememberMeFlow.first()
-
-        if (isLoggedIn && rememberMe) {
-            onNavigateToFeed()
-        } else {
-            onNavigateToAuth()
-        }
+        scale.animateTo(1f, animationSpec = tween(650))
+        alpha.animateTo(1f, animationSpec = tween(450))
     }
 
     Box(
@@ -76,24 +77,22 @@ fun SplashScreen(
                 .scale(scale.value)
                 .alpha(alpha.value)
         ) {
-            // Kinety Floating Brand Emblem
             Box(
                 modifier = Modifier
-                    .size(90.dp)
-                    .clip(RoundedCornerShape(24.dp))
+                    .size(92.dp)
+                    .clip(RoundedCornerShape(26.dp))
                     .background(
                         Brush.linearGradient(
-                            listOf(MerlotPrimary, MerlotAccentDark)
+                            listOf(MaterialTheme.colorScheme.primary, extra.accentSecondary)
                         )
                     )
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp)),
+                    .border(1.dp, extra.topBevel, RoundedCornerShape(26.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Layers,
-                    contentDescription = "Kinety Logo",
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(46.dp)
+                KinetyFoxLogo(
+                    linesColor = MaterialTheme.colorScheme.onPrimary,
+                    facetsColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.72f),
+                    modifier = Modifier.size(60.dp)
                 )
             }
 
@@ -110,22 +109,14 @@ fun SplashScreen(
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = "MOBILE WORKSPACE",
+                text = "MENOS RUIDO. MÁS AVANCE.",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 2.sp,
+                letterSpacing = 1.8.sp,
                 color = MaterialTheme.colorScheme.primary
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                text = "Visor ligero del flujo de trabajo",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(36.dp))
+            Spacer(modifier = Modifier.height(34.dp))
 
             CircularProgressIndicator(
                 modifier = Modifier.size(24.dp),
