@@ -3,6 +3,7 @@ package com.apps.kinety_mobile.ui.navigation
 sealed class Screen(val route: String) {
     object Splash : Screen("splash")
     object Auth : Screen("auth")
+    object Inbox : Screen("inbox")
     object Feed : Screen("feed")
     object Projects : Screen("projects")
     object ProjectDetail : Screen("project_detail/{projectId}") {
