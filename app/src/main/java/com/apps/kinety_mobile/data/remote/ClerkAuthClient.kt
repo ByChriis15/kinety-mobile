@@ -221,6 +221,7 @@ object ClerkAuthClient {
     suspend fun signUp(
         publishableKey: String,
         fullName: String,
+        username: String,
         email: String,
         password: String
     ): Result<ClerkAuthOutcome> = withContext(Dispatchers.IO) {
@@ -233,6 +234,7 @@ object ClerkAuthClient {
             val form = buildForm(
                 "first_name" to firstName,
                 "last_name" to lastName,
+                "username" to username.trim(),
                 "email_address" to email.trim(),
                 "password" to password
             )
@@ -240,11 +242,11 @@ object ClerkAuthClient {
             val json = resp.json
             val token = resp.authHeader.ifBlank { "" }
             val responseObj = json.optJSONObject("response") ?: json
-            val status = responseObj.optString("status")
-            val signUpId = responseObj.optString("id")
+            val status = responseObj.optNonNullString("status")
+            val signUpId = responseObj.optNonNullString("id")
+            val sessionId = responseObj.optNonNullString("created_session_id")
 
-            if (status == "complete") {
-                val sessionId = responseObj.optString("created_session_id")
+            if (status == "complete" && sessionId.isNotBlank()) {
                 val jwt = fetchJwt(base, sessionId, token)
                 Result.success(ClerkAuthOutcome.Complete(sessionId, token, jwt))
             } else {
@@ -283,12 +285,22 @@ object ClerkAuthClient {
             )
             val responseObj = resp.json.optJSONObject("response") ?: resp.json
             val token = resp.authHeader.ifBlank { clientToken }
-            val sessionId = responseObj.optString("created_session_id")
+            val sessionId = responseObj.optNonNullString("created_session_id")
             if (sessionId.isNotBlank()) {
                 val jwt = fetchJwt(base, sessionId, token)
                 Result.success(ClerkAuthOutcome.Complete(sessionId, token, jwt))
             } else {
-                Result.failure(Exception("No se pudo completar la verificación de cuenta"))
+                val missing = extractStringList(responseObj.optJSONArray("missing_fields"))
+                val unverified = extractStringList(responseObj.optJSONArray("unverified_fields"))
+                val detail = when {
+                    missing.isNotEmpty() ->
+                        "Faltan campos requeridos para completar la cuenta: ${missing.joinToString(", ")}"
+                    unverified.isNotEmpty() ->
+                        "Aún quedan verificaciones pendientes: ${unverified.joinToString(", ")}"
+                    else ->
+                        "No se pudo completar la verificación de cuenta (estado: ${responseObj.optNonNullString("status")})"
+                }
+                Result.failure(Exception(detail))
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -466,11 +478,40 @@ object ClerkAuthClient {
                 "El código de verificación es incorrecto o ha expirado."
             "redirect url mismatch" in lower ->
                 "La URL de redirección no está autorizada en Clerk."
+            ("username" in lower) && ("already exists" in lower || "is taken" in lower) ->
+                "Ese nombre de usuario ya está en uso. Prueba con otro."
             "already exists" in lower || "is taken" in lower ->
                 "Este correo ya está registrado. Intenta iniciar sesión."
+            "data breach" in lower || "pwned" in lower ->
+                "Esta contraseña apareció en una filtración de datos. Por seguridad, elige una diferente."
+            "not strong enough" in lower ->
+                "La contraseña es muy débil o fácil de adivinar. Usa una combinación más única con mayúsculas, minúsculas, números y símbolos."
+            "8 characters or more" in lower || "too short" in lower ->
+                "La contraseña debe tener al menos 8 caracteres."
+            "uppercase" in lower ->
+                "La contraseña debe incluir al menos una letra mayúscula."
+            "lowercase" in lower ->
+                "La contraseña debe incluir al menos una letra minúscula."
+            "special character" in lower ->
+                "La contraseña debe incluir al menos un carácter especial (ej. !@#\$%)."
             "too many requests" in lower ->
                 "Demasiados intentos. Espera unos segundos e intenta de nuevo."
             else -> m
+        }
+    }
+
+    private fun JSONObject.optNonNullString(key: String): String {
+        if (isNull(key)) return ""
+        return optString(key, "").takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()
+    }
+
+    private fun extractStringList(arr: org.json.JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val v = arr.optString(i, "")
+                if (v.isNotBlank() && !v.equals("null", ignoreCase = true)) add(v)
+            }
         }
     }
 

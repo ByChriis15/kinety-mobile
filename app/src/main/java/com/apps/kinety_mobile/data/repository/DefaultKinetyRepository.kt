@@ -194,6 +194,7 @@ class DefaultKinetyRepository(
 
     override suspend fun signUpWithClerk(
         fullName: String,
+        username: String,
         email: String,
         password: String,
         rememberMe: Boolean
@@ -203,7 +204,7 @@ class DefaultKinetyRepository(
                 Exception("Faltan KINETY_API_URL y/o CLERK_PUBLISHABLE_KEY en el archivo .env")
             )
         }
-        val outcomeResult = ClerkAuthClient.signUp(clerkPublishableKey, fullName, email, password)
+        val outcomeResult = ClerkAuthClient.signUp(clerkPublishableKey, fullName, username, email, password)
         outcomeResult.fold(
             onSuccess = { outcome ->
                 if (outcome is ClerkAuthOutcome.Complete) {
@@ -521,13 +522,18 @@ class DefaultKinetyRepository(
     }
 
     override suspend fun updateIssue(issue: Issue): Boolean = withContext(ioDispatcher) {
-        if (isRemoteMode()) {
+        val toSave = if (isRemoteMode()) {
             val token = getActiveBearerToken()
             if (!token.isNullOrBlank()) {
-                KinetyApiClient.updateIssue(baseUrl, token, issue)
-            }
-        }
-        val success = dbHelper.updateIssue(issue)
+                KinetyApiClient.updateIssue(baseUrl, token, issue).getOrNull()?.let { remote ->
+                    remote.copy(
+                        projectName = remote.projectName.ifBlank { issue.projectName },
+                        projectKey = remote.projectKey.ifBlank { issue.projectKey }
+                    )
+                } ?: issue
+            } else issue
+        } else issue
+        val success = dbHelper.updateIssue(toSave)
         if (success) {
             refreshProjects()
             refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
@@ -584,7 +590,13 @@ class DefaultKinetyRepository(
     }
 
     override suspend fun updateProject(project: Project): Boolean = withContext(ioDispatcher) {
-        val success = dbHelper.updateProject(project)
+        val toSave = if (isRemoteMode()) {
+            val token = getActiveBearerToken()
+            if (!token.isNullOrBlank()) {
+                KinetyApiClient.updateProject(baseUrl, token, project).getOrDefault(project)
+            } else project
+        } else project
+        val success = dbHelper.updateProject(toSave)
         if (success) refreshProjects()
         success
     }
@@ -623,7 +635,10 @@ class DefaultKinetyRepository(
             val token = getActiveBearerToken()
             if (!token.isNullOrBlank()) {
                 val remote = KinetyApiClient.listProjectModules(baseUrl, token, projectId).getOrNull()
-                if (remote != null) return@withContext remote
+                if (remote != null) {
+                    dbHelper.replaceModulesForProject(projectId, remote)
+                    return@withContext remote
+                }
             }
         }
         dbHelper.getModulesByProject(projectId)
@@ -634,14 +649,33 @@ class DefaultKinetyRepository(
     }
 
     override suspend fun createModule(module: ProjectModule): Boolean = withContext(ioDispatcher) {
-        dbHelper.insertModule(module)
+        val toSave = if (isRemoteMode()) {
+            val token = getActiveBearerToken()
+            if (!token.isNullOrBlank()) {
+                KinetyApiClient.createProjectModule(baseUrl, token, module).getOrDefault(module)
+            } else module
+        } else module
+        dbHelper.insertModule(toSave)
     }
 
     override suspend fun updateModule(module: ProjectModule): Boolean = withContext(ioDispatcher) {
-        dbHelper.updateModule(module)
+        val toSave = if (isRemoteMode()) {
+            val token = getActiveBearerToken()
+            if (!token.isNullOrBlank()) {
+                KinetyApiClient.updateProjectModule(baseUrl, token, module).getOrDefault(module)
+            } else module
+        } else module
+        dbHelper.updateModule(toSave)
     }
 
     override suspend fun deleteModule(id: String): Boolean = withContext(ioDispatcher) {
+        val existing = dbHelper.getModuleById(id)
+        if (isRemoteMode() && existing != null) {
+            val token = getActiveBearerToken()
+            if (!token.isNullOrBlank()) {
+                KinetyApiClient.deleteProjectModule(baseUrl, token, existing.projectId, id)
+            }
+        }
         val success = dbHelper.deleteModule(id)
         if (success) refreshAll()
         success

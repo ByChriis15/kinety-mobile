@@ -64,6 +64,7 @@ interface KinetyRepository {
     ): Result<ClerkAuthOutcome>
     suspend fun signUpWithClerk(
         fullName: String,
+        username: String,
         email: String,
         password: String,
         rememberMe: Boolean

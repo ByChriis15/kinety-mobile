@@ -27,10 +27,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AlternateEmail
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Pin
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -93,6 +96,7 @@ fun AuthRoute(
     AuthScreen(
         uiState = uiState,
         onFullNameChange = viewModel::onFullNameChange,
+        onUsernameChange = viewModel::onUsernameChange,
         onEmailChange = viewModel::onEmailChange,
         onPasswordChange = viewModel::onPasswordChange,
         onTogglePasswordVisibility = viewModel::togglePasswordVisibility,
@@ -109,6 +113,7 @@ fun AuthRoute(
 fun AuthScreen(
     uiState: AuthUiState,
     onFullNameChange: (String) -> Unit,
+    onUsernameChange: (String) -> Unit,
     onEmailChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onTogglePasswordVisibility: () -> Unit,
@@ -272,6 +277,16 @@ fun AuthScreen(
                             shape = RoundedCornerShape(12.dp)
                         )
                         Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = uiState.username,
+                            onValueChange = onUsernameChange,
+                            label = { Text("Nombre de usuario") },
+                            leadingIcon = { Icon(Icons.Default.AlternateEmail, contentDescription = null) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
                     }
 
                     OutlinedTextField(
@@ -306,6 +321,14 @@ fun AuthScreen(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     )
+
+                    if (uiState.isRegisterMode && uiState.password.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        PasswordRequirementsChecklist(
+                            requirements = uiState.passwordRequirements,
+                            highlightMissingAsError = uiState.errorMessage != null
+                        )
+                    }
                 } else {
                     Text(
                         text = "Verificación por correo",
@@ -449,6 +472,72 @@ fun AuthScreen(
             }
 
             Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun PasswordRequirementsChecklist(
+    requirements: List<PasswordRequirement>,
+    highlightMissingAsError: Boolean
+) {
+    val allMet = requirements.all { it.isMet }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (allMet) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "Tu contraseña cumple todos los requisitos",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        } else {
+            Text(
+                text = "Requisitos de contraseña:",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            requirements.forEach { req ->
+                val tint = when {
+                    req.isMet -> MaterialTheme.colorScheme.primary
+                    highlightMissingAsError -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (req.isMet) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = req.label,
+                        fontSize = 11.5.sp,
+                        color = tint
+                    )
+                }
+            }
         }
     }
 }

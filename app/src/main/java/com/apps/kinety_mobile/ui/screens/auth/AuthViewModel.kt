@@ -19,10 +19,24 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+data class PasswordRequirement(
+    val label: String,
+    val isMet: Boolean
+)
+
+fun evaluatePasswordRequirements(password: String): List<PasswordRequirement> = listOf(
+    PasswordRequirement("Al menos 8 caracteres", password.length >= 8),
+    PasswordRequirement("Al menos una letra mayúscula (A-Z)", password.any { it.isUpperCase() }),
+    PasswordRequirement("Al menos una letra minúscula (a-z)", password.any { it.isLowerCase() }),
+    PasswordRequirement("Al menos un número (0-9)", password.any { it.isDigit() }),
+    PasswordRequirement("Al menos un carácter especial (!@#\$...)", password.any { !it.isLetterOrDigit() })
+)
+
 data class AuthUiState(
     val currentTheme: AppThemeMode = AppThemeMode.MERLOT_NOIR,
     val isRegisterMode: Boolean = false,
     val fullName: String = "",
+    val username: String = "",
     val email: String = "",
     val password: String = "",
     val passwordVisible: Boolean = false,
@@ -31,7 +45,13 @@ data class AuthUiState(
     val otpCode: String = "",
     val errorMessage: String? = null,
     val isLoading: Boolean = false
-)
+) {
+    val passwordRequirements: List<PasswordRequirement>
+        get() = evaluatePasswordRequirements(password)
+
+    val missingPasswordRequirements: List<PasswordRequirement>
+        get() = passwordRequirements.filterNot { it.isMet }
+}
 
 sealed interface AuthUiEvent {
     data object AuthSuccess : AuthUiEvent
@@ -114,6 +134,10 @@ class AuthViewModel(
         formState.update { it.copy(fullName = value, errorMessage = null) }
     }
 
+    fun onUsernameChange(value: String) {
+        formState.update { it.copy(username = value, errorMessage = null) }
+    }
+
     fun onEmailChange(value: String) {
         formState.update { it.copy(email = value, errorMessage = null) }
     }
@@ -176,6 +200,20 @@ class AuthViewModel(
             formState.update { it.copy(errorMessage = "Completa correo y contraseña") }
             return
         }
+        if (verification == null && current.isRegisterMode && current.username.isBlank()) {
+            formState.update { it.copy(errorMessage = "Ingresa un nombre de usuario") }
+            return
+        }
+        if (verification == null && current.isRegisterMode) {
+            val missing = current.missingPasswordRequirements
+            if (missing.isNotEmpty()) {
+                val detail = missing.joinToString("\n") { "• ${it.label}" }
+                formState.update {
+                    it.copy(errorMessage = "Te falta cumplir estos requisitos de contraseña:\n$detail")
+                }
+                return
+            }
+        }
 
         formState.update { it.copy(errorMessage = null, isLoading = true) }
         viewModelScope.launch {
@@ -195,7 +233,13 @@ class AuthViewModel(
                 }
             } else {
                 val res = if (current.isRegisterMode) {
-                    repository.signUpWithClerk(current.fullName, current.email, current.password, current.rememberMe)
+                    repository.signUpWithClerk(
+                        fullName = current.fullName,
+                        username = current.username,
+                        email = current.email,
+                        password = current.password,
+                        rememberMe = current.rememberMe
+                    )
                 } else {
                     repository.loginWithClerk(current.email, current.password, current.rememberMe)
                 }
