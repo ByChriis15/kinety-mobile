@@ -27,6 +27,16 @@ val localProps = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
+val keystoreProps = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+fun resolveSigningProp(propKey: String, envKey: String): String {
+    return (keystoreProps.getProperty(propKey)
+        ?: System.getenv(envKey)
+        ?: "").trim()
+}
 
 fun resolveEnv(key: String): String {
     return (dotEnv[key]
@@ -45,19 +55,35 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.apps.kinety_mobile"
+        applicationId = "com.seally.kinety"
         minSdk = 31
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "KINETY_API_URL", "\"$kinetyApiUrl\"")
         buildConfigField("String", "CLERK_PUBLISHABLE_KEY", "\"$clerkPublishableKey\"")
     }
 
+    signingConfigs {
+        create("release") {
+            val storeFilePath = resolveSigningProp("storeFile", "KEYSTORE_FILE")
+            if (storeFilePath.isNotEmpty()) {
+                storeFile = rootProject.file(storeFilePath)
+            }
+            storePassword = resolveSigningProp("storePassword", "KEYSTORE_PASSWORD")
+            keyAlias = resolveSigningProp("keyAlias", "KEY_ALIAS")
+            keyPassword = resolveSigningProp("keyPassword", "KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
+            val releaseSigning = signingConfigs.getByName("release")
+            if (releaseSigning.storeFile?.exists() == true) {
+                signingConfig = releaseSigning
+            }
             optimization {
                 enable = false
             }
