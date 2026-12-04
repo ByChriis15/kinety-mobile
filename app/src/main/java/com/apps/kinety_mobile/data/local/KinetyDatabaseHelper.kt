@@ -577,6 +577,47 @@ class KinetyDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABAS
         return list
     }
 
+    fun getModuleById(id: String): ProjectModule? {
+        val db = readableDatabase
+        val cursor = db.rawQuery("SELECT * FROM $TABLE_MODULES WHERE id = ?", arrayOf(id))
+        var mod: ProjectModule? = null
+        cursor.use {
+            if (it.moveToFirst()) {
+                mod = ProjectModule(
+                    id = it.getString(it.getColumnIndexOrThrow("id")),
+                    projectId = it.getString(it.getColumnIndexOrThrow("project_id")),
+                    name = it.getString(it.getColumnIndexOrThrow("name")),
+                    description = it.getString(it.getColumnIndexOrThrow("description")) ?: "",
+                    color = it.getString(it.getColumnIndexOrThrow("color")) ?: "#A33C59",
+                    sortOrder = it.getInt(it.getColumnIndexOrThrow("sort_order"))
+                )
+            }
+        }
+        return mod
+    }
+
+    fun replaceModulesForProject(projectId: String, modules: List<ProjectModule>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete(TABLE_MODULES, "project_id = ?", arrayOf(projectId))
+            for (module in modules) {
+                val values = ContentValues().apply {
+                    put("id", module.id)
+                    put("project_id", module.projectId.ifBlank { projectId })
+                    put("name", module.name)
+                    put("description", module.description)
+                    put("color", module.color)
+                    put("sort_order", module.sortOrder)
+                }
+                db.insertWithOnConflict(TABLE_MODULES, null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun insertModule(module: ProjectModule): Boolean {
         val db = writableDatabase
         val values = ContentValues().apply {
@@ -587,7 +628,7 @@ class KinetyDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABAS
             put("color", module.color)
             put("sort_order", module.sortOrder)
         }
-        return db.insert(TABLE_MODULES, null, values) != -1L
+        return db.insertWithOnConflict(TABLE_MODULES, null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L
     }
 
     fun updateModule(module: ProjectModule): Boolean {

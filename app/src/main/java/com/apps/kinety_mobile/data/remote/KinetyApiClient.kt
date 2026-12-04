@@ -115,6 +115,24 @@ object KinetyApiClient {
         }
     }
 
+    suspend fun updateProject(
+        baseUrl: String,
+        token: String,
+        project: Project
+    ): Result<Project> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("name", project.name)
+                put("description", project.description)
+                put("color", project.color)
+                put("icon", project.icon)
+            }
+            val resp = request("PATCH", "${normalizeUrl(baseUrl)}/api/projects/${project.id}", token, payload.toString())
+            requireSuccess(resp)
+            parseProject(JSONObject(resp.body))
+        }
+    }
+
     suspend fun deleteProject(baseUrl: String, token: String, projectId: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val resp = request("DELETE", "${normalizeUrl(baseUrl)}/api/projects/$projectId", token, null)
@@ -159,19 +177,71 @@ object KinetyApiClient {
             val arr = JSONArray(resp.body)
             buildList {
                 for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    add(
-                        ProjectModule(
-                            id = o.optString("id"),
-                            projectId = o.optString("project_id", projectId),
-                            name = o.optString("name", ""),
-                            description = o.optString("description", ""),
-                            color = o.optString("color", "#A33C59"),
-                            sortOrder = o.optInt("sort_order", i)
-                        )
-                    )
+                    add(parseProjectModule(arr.getJSONObject(i), projectId, i))
                 }
             }
+        }
+    }
+
+    suspend fun createProjectModule(
+        baseUrl: String,
+        token: String,
+        module: ProjectModule
+    ): Result<ProjectModule> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("name", module.name)
+                put("description", module.description)
+                put("color", module.color)
+            }
+            val resp = request(
+                "POST",
+                "${normalizeUrl(baseUrl)}/api/projects/${module.projectId}/modules",
+                token,
+                payload.toString()
+            )
+            requireSuccess(resp)
+            parseProjectModule(JSONObject(resp.body), module.projectId, module.sortOrder)
+        }
+    }
+
+    suspend fun updateProjectModule(
+        baseUrl: String,
+        token: String,
+        module: ProjectModule
+    ): Result<ProjectModule> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("name", module.name)
+                put("description", module.description)
+                put("color", module.color)
+                put("sort_order", module.sortOrder)
+            }
+            val resp = request(
+                "PATCH",
+                "${normalizeUrl(baseUrl)}/api/projects/${module.projectId}/modules/${module.id}",
+                token,
+                payload.toString()
+            )
+            requireSuccess(resp)
+            parseProjectModule(JSONObject(resp.body), module.projectId, module.sortOrder)
+        }
+    }
+
+    suspend fun deleteProjectModule(
+        baseUrl: String,
+        token: String,
+        projectId: String,
+        moduleId: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val resp = request(
+                "DELETE",
+                "${normalizeUrl(baseUrl)}/api/projects/$projectId/modules/$moduleId",
+                token,
+                null
+            )
+            requireSuccess(resp)
         }
     }
 
@@ -235,6 +305,10 @@ object KinetyApiClient {
                 } else {
                     put("assignee_id", JSONObject.NULL)
                 }
+                put(
+                    "module_ids",
+                    if (!issue.moduleId.isNullOrBlank()) JSONArray().put(issue.moduleId) else JSONArray()
+                )
             }
             val resp = request("PATCH", "${normalizeUrl(baseUrl)}/api/issues/${issue.id}", token, payload.toString())
             requireSuccess(resp)
@@ -417,6 +491,17 @@ object KinetyApiClient {
             description = o.optString("description", ""),
             color = o.optString("color", "#A33C59"),
             icon = o.optString("icon", "folder")
+        )
+    }
+
+    private fun parseProjectModule(o: JSONObject, fallbackProjectId: String, fallbackOrder: Int = 0): ProjectModule {
+        return ProjectModule(
+            id = o.optString("id"),
+            projectId = o.optString("project_id", fallbackProjectId).ifBlank { fallbackProjectId },
+            name = o.optString("name", ""),
+            description = o.optString("description", ""),
+            color = o.optString("color", "#A33C59"),
+            sortOrder = o.optInt("sort_order", fallbackOrder)
         )
     }
 
