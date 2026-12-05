@@ -19,7 +19,8 @@ data class InboxUiState(
     val filteredNotifications: List<KinetyNotification> = emptyList(),
     val unreadCount: Int = 0,
     val authMode: AuthMode = AuthMode.LOCAL,
-    val selectedTab: String = "all"
+    val selectedTab: String = "all",
+    val isSyncing: Boolean = false
 )
 
 class InboxViewModel(
@@ -35,8 +36,9 @@ class InboxViewModel(
         repository.notificationsFlow,
         repository.unreadCountFlow,
         repository.authModeFlow,
-        selectedTabFlow
-    ) { notifications, unreadCount, authMode, selectedTab ->
+        selectedTabFlow,
+        repository.isSyncingFlow
+    ) { notifications, unreadCount, authMode, selectedTab, isSyncing ->
         val filtered = when (selectedTab) {
             "unread" -> notifications.filter { !it.read && !it.archived }
             "archived" -> notifications.filter { it.archived }
@@ -46,7 +48,8 @@ class InboxViewModel(
             filteredNotifications = filtered,
             unreadCount = unreadCount,
             authMode = authMode,
-            selectedTab = selectedTab
+            selectedTab = selectedTab,
+            isSyncing = isSyncing
         )
     }.stateIn(
         scope = viewModelScope,

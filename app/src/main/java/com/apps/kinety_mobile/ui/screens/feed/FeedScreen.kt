@@ -30,19 +30,21 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -66,9 +68,11 @@ import com.apps.kinety_mobile.ui.components.IssueCard
 import com.apps.kinety_mobile.ui.components.KinetyBackdrop
 import com.apps.kinety_mobile.ui.components.KinetyFoxLogo
 import com.apps.kinety_mobile.ui.components.KinetyHeaderIconButton
+import com.apps.kinety_mobile.ui.components.KinetyIssueGroupSection
 import com.apps.kinety_mobile.ui.components.KinetyKpiTile
 import com.apps.kinety_mobile.ui.components.WorkspaceBadgePill
 import com.apps.kinety_mobile.ui.components.parseHexColorOrDefault
+import com.apps.kinety_mobile.ui.screens.projects.WebCompactSearchField
 import com.apps.kinety_mobile.ui.theme.StatusBacklog
 import com.apps.kinety_mobile.ui.theme.StatusDone
 import com.apps.kinety_mobile.ui.theme.StatusInProgress
@@ -95,8 +99,9 @@ fun FeedRoute(
         onSelectProject = viewModel::selectProject,
         onSelectStatusFilter = viewModel::selectStatusFilter,
         onToggleKpiStatus = viewModel::toggleKpiStatus,
-        onToggleSearch = viewModel::toggleSearchExpanded,
         onSearchQueryChange = viewModel::onSearchQueryChange,
+        onToggleStatusCollapse = viewModel::toggleStatusGroupCollapse,
+        onToggleCompactView = viewModel::toggleCompactView,
         onSync = viewModel::syncIssues,
         onLoadMore = viewModel::loadMore,
         onIssueClick = onIssueClick,
@@ -104,6 +109,7 @@ fun FeedRoute(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeedScreen(
     uiState: FeedUiState,
@@ -111,8 +117,9 @@ fun FeedScreen(
     onSelectProject: (String?) -> Unit,
     onSelectStatusFilter: (String) -> Unit,
     onToggleKpiStatus: (IssueStatus) -> Unit,
-    onToggleSearch: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
+    onToggleStatusCollapse: (IssueStatus) -> Unit,
+    onToggleCompactView: () -> Unit,
     onSync: () -> Unit,
     onLoadMore: () -> Unit,
     onIssueClick: (String) -> Unit,
@@ -177,10 +184,9 @@ fun FeedScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         KinetyHeaderIconButton(
-                            icon = Icons.Default.Search,
-                            contentDescription = "Buscar",
-                            isActive = uiState.isSearchExpanded,
-                            onClick = onToggleSearch
+                            icon = if (uiState.isCompactView) Icons.Outlined.ViewAgenda else Icons.AutoMirrored.Rounded.FormatListBulleted,
+                            contentDescription = if (uiState.isCompactView) "Vista tarjetas" else "Vista lista agrupada",
+                            onClick = onToggleCompactView
                         )
                         KinetyHeaderIconButton(
                             icon = Icons.Default.Sync,
@@ -207,6 +213,44 @@ fun FeedScreen(
                         color = MaterialTheme.colorScheme.primary,
                         trackColor = MaterialTheme.colorScheme.surfaceVariant
                     )
+                }
+
+                // Offline / Pending Sync Outbox Banner
+                AnimatedVisibility(visible = !uiState.isOnline || uiState.pendingOpsCount > 0) {
+                    val isOffline = !uiState.isOnline
+                    val accent = if (isOffline) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 6.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(accent.copy(alpha = 0.14f))
+                            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                            .clickable(enabled = uiState.isOnline && !uiState.isSyncing) { onSync() }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isOffline) Icons.Default.CloudOff else Icons.Default.CloudUpload,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = when {
+                                isOffline && uiState.pendingOpsCount > 0 ->
+                                    "Sin conexión • ${uiState.pendingOpsCount} cambio(s) en cola (se subirán al reconectar)"
+                                isOffline ->
+                                    "Modo sin conexión • Mostrando caché local"
+                                else ->
+                                    "Sincronizando ${uiState.pendingOpsCount} cambio(s) pendiente(s)… (toca para forzar)"
+                            },
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = accent
+                        )
+                    }
                 }
 
                 // Project Segment Selector
@@ -280,31 +324,27 @@ fun FeedScreen(
                     )
                 }
 
-                // Expandable Search Bar
-                AnimatedVisibility(visible = uiState.isSearchExpanded, enter = fadeIn(), exit = fadeOut()) {
-                    Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-                        OutlinedTextField(
-                            value = uiState.searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            placeholder = { Text("Buscar por código, título o descripción…", fontSize = 13.sp) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            },
-                            trailingIcon = {
-                                if (uiState.searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { onSearchQueryChange("") }) {
-                                        Icon(Icons.Default.Clear, contentDescription = "Limpiar", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                    }
+                // Always-accessible Web-style Compact Search Bar + Issue Count
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    WebCompactSearchField(
+                        value = uiState.searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        placeholder = "Buscar por título o código...",
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "${uiState.totalFilteredCount} issues",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-
-                Spacer(modifier = Modifier.height(10.dp))
 
                 // State Filter Pills
                 LazyRow(
@@ -394,33 +434,60 @@ fun FeedScreen(
                         }
                     }
                 } else {
-                    LazyColumn(
-                        state = listState,
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 108.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    PullToRefreshBox(
+                        isRefreshing = uiState.isSyncing,
+                        onRefresh = onSync,
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(items = uiState.displayedIssues, key = { it.id }) { issue ->
-                            IssueCard(
-                                issue = issue,
-                                onClick = { onIssueClick(issue.id) }
-                            )
-                        }
-
-                        if (uiState.hasMore) {
-                            item(key = "load-more-footer") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 10.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "Cargando más (${uiState.displayedIssues.size} de ${uiState.totalFilteredCount})…",
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        LazyColumn(
+                            state = listState,
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 6.dp,
+                                bottom = 108.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(if (uiState.isCompactView) 14.dp else 10.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            if (uiState.isCompactView) {
+                                items(
+                                    items = uiState.groupedIssues,
+                                    key = { (status, _) -> "group-${status.rawValue}" }
+                                ) { (status, bucket) ->
+                                    KinetyIssueGroupSection(
+                                        status = status,
+                                        issues = bucket,
+                                        isCollapsed = status in uiState.collapsedStatuses,
+                                        onToggleCollapse = { onToggleStatusCollapse(status) },
+                                        onIssueClick = onIssueClick,
+                                        showProjectSubtitle = uiState.selectedProjectId == null
                                     )
+                                }
+                            } else {
+                                items(items = uiState.displayedIssues, key = { it.id }) { issue ->
+                                    IssueCard(
+                                        issue = issue,
+                                        onClick = { onIssueClick(issue.id) }
+                                    )
+                                }
+                            }
+
+                            if (uiState.hasMore) {
+                                item(key = "load-more-footer") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Cargando más (${uiState.displayedIssues.size} de ${uiState.totalFilteredCount})…",
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }

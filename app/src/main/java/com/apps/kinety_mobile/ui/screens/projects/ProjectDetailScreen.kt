@@ -2,42 +2,64 @@ package com.apps.kinety_mobile.ui.screens.projects
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.FilterAlt
+import androidx.compose.material.icons.outlined.PersonOff
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ViewColumn
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.RadioButtonChecked
+import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.TabRowDefaults.SecondaryIndicator
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +69,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,11 +81,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.apps.kinety_mobile.data.model.Issue
+import com.apps.kinety_mobile.data.model.IssuePriority
+import com.apps.kinety_mobile.data.model.IssueStatus
 import com.apps.kinety_mobile.data.model.ProjectModule
 import com.apps.kinety_mobile.di.KinetyViewModelFactory
 import com.apps.kinety_mobile.ui.components.AddModuleDialog
 import com.apps.kinety_mobile.ui.components.ConfirmDeleteDialog
-import com.apps.kinety_mobile.ui.components.IssueCard
+import com.apps.kinety_mobile.ui.components.IssueAssigneeAvatar
+import com.apps.kinety_mobile.ui.components.IssueStatusIcon
+import com.apps.kinety_mobile.ui.components.IssueTypeBadge
+import com.apps.kinety_mobile.ui.components.KinetyBackdrop
+import com.apps.kinety_mobile.ui.components.KinetyHeaderIconButton
+import com.apps.kinety_mobile.ui.components.KinetyIssueGroupSection
+import com.apps.kinety_mobile.ui.components.PrioritySignalBadge
+import com.apps.kinety_mobile.ui.components.parseHexColorOrDefault
+import com.apps.kinety_mobile.ui.theme.LocalKinetyColors
 
 @Composable
 fun ProjectDetailRoute(
@@ -83,7 +121,19 @@ fun ProjectDetailRoute(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
         onBack = onBack,
+        onReload = viewModel::reload,
         onSelectTab = viewModel::selectTab,
+        onSetViewMode = viewModel::setViewMode,
+        onSearchQueryChange = viewModel::onSearchQueryChange,
+        onToggleOnlyMine = viewModel::toggleOnlyMine,
+        onToggleOnlyUnassigned = viewModel::toggleOnlyUnassigned,
+        onToggleAssignee = viewModel::toggleAssigneeFilter,
+        onSelectStatusFilter = viewModel::setStatusFilter,
+        onSelectPriorityFilter = viewModel::setPriorityFilter,
+        onSelectModuleFilter = viewModel::setModuleFilter,
+        onSelectSortMode = viewModel::setSortMode,
+        onClearFilters = viewModel::clearAllFilters,
+        onToggleStatusCollapse = viewModel::toggleStatusGroupCollapse,
         onIssueClick = onIssueClick,
         onCreateIssueClick = { onCreateIssueClick(uiState.projectId) },
         onAddModule = viewModel::addModule,
@@ -92,13 +142,25 @@ fun ProjectDetailRoute(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProjectDetailScreen(
     uiState: ProjectDetailUiState,
     snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
+    onReload: () -> Unit,
     onSelectTab: (Int) -> Unit,
+    onSetViewMode: (ProjectIssueViewMode) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onToggleOnlyMine: () -> Unit,
+    onToggleOnlyUnassigned: () -> Unit,
+    onToggleAssignee: (String) -> Unit,
+    onSelectStatusFilter: (IssueStatus?) -> Unit,
+    onSelectPriorityFilter: (IssuePriority?) -> Unit,
+    onSelectModuleFilter: (String?) -> Unit,
+    onSelectSortMode: (ProjectIssueSortMode) -> Unit,
+    onClearFilters: () -> Unit,
+    onToggleStatusCollapse: (IssueStatus) -> Unit,
     onIssueClick: (String) -> Unit,
     onCreateIssueClick: () -> Unit,
     onAddModule: (name: String, description: String) -> Unit,
@@ -107,247 +169,618 @@ fun ProjectDetailScreen(
 ) {
     var showAddModuleDialog by remember { mutableStateOf(false) }
     var showDeleteProjectDialog by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    var showFiltersSheet by remember { mutableStateOf(false) }
     var moduleToDelete by remember { mutableStateOf<ProjectModule?>(null) }
 
     val project = uiState.project
+    val projectColor = parseHexColorOrDefault(project?.color, MaterialTheme.colorScheme.primary)
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = project?.name ?: "Proyecto",
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (project != null) {
-                            Text(
-                                text = "CLAVE: ${project.key}",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Volver",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showDeleteProjectDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = "Eliminar Proyecto",
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
-            )
-        },
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    if (uiState.selectedTab == 0) {
-                        onCreateIssueClick()
-                    } else {
-                        showAddModuleDialog = true
-                    }
-                },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = CircleShape,
-                modifier = Modifier.padding(bottom = 20.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = if (uiState.selectedTab == 0) "Nuevo Issue" else "Nuevo Módulo"
-                )
-            }
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { padding ->
-        if (uiState.isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-            }
-        } else if (project == null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("Proyecto no encontrado", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-            ) {
-                TabRow(
-                    selectedTabIndex = uiState.selectedTab,
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = MaterialTheme.colorScheme.primary,
-                    indicator = { tabPositions ->
-                        SecondaryIndicator(
-                            Modifier.tabIndicatorOffset(tabPositions[uiState.selectedTab]),
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth()
+    KinetyBackdrop {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            containerColor = Color.Transparent
+        ) { padding ->
+            if (uiState.isLoading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Tab(
-                        selected = uiState.selectedTab == 0,
-                        onClick = { onSelectTab(0) },
-                        text = {
-                            Text(
-                                "Issues (${uiState.issues.size})",
-                                fontWeight = if (uiState.selectedTab == 0) FontWeight.Bold else FontWeight.Normal
-                            )
-                        }
-                    )
-                    Tab(
-                        selected = uiState.selectedTab == 1,
-                        onClick = { onSelectTab(1) },
-                        text = {
-                            Text(
-                                "Módulos (${uiState.modules.size})",
-                                fontWeight = if (uiState.selectedTab == 1) FontWeight.Bold else FontWeight.Normal
-                            )
-                        }
-                    )
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
-
-                if (uiState.selectedTab == 0) {
-                    if (uiState.issues.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(32.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "No hay issues registrados en este proyecto.\nToca (+) para crear uno.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
+            } else if (project == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Proyecto no encontrado", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        TextButton(onClick = onBack) {
+                            Text("Volver")
                         }
-                    } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxSize()
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .padding(bottom = padding.calculateBottomPadding())
+                ) {
+                    // ==========================================
+                    // 1. WEB-STYLE PROJECT HEADER
+                    // ==========================================
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
                         ) {
-                            items(items = uiState.issues, key = { it.id }) { iss ->
-                                IssueCard(
-                                    issue = iss,
-                                    onClick = { onIssueClick(iss.id) }
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onBack),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Volver",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(6.dp))
+
+                            // Project Icon Square (matches Web rocket badge)
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(projectColor.copy(alpha = 0.16f))
+                                    .border(
+                                        1.dp,
+                                        projectColor.copy(alpha = 0.35f),
+                                        RoundedCornerShape(9.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.RocketLaunch,
+                                    contentDescription = null,
+                                    tint = projectColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(10.dp))
+
+                            Text(
+                                text = project.name,
+                                fontSize = 16.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            // Compact Key / Role Pill
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f))
+                                    .border(
+                                        0.8.dp,
+                                        MaterialTheme.colorScheme.outline,
+                                        RoundedCornerShape(6.dp)
+                                    )
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = project.key,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
-                    }
-                } else {
-                    if (uiState.modules.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(32.dp),
-                            contentAlignment = Alignment.Center
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "Este proyecto no tiene módulos.\nToca (+) para agregar uno (ej: Auth, Facturación).",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodyMedium
+                            KinetyHeaderIconButton(
+                                icon = Icons.Default.Add,
+                                contentDescription = if (uiState.selectedTab == 0) "Nueva Issue" else "Nuevo Módulo",
+                                isPrimary = true,
+                                onClick = {
+                                    if (uiState.selectedTab == 0) onCreateIssueClick()
+                                    else showAddModuleDialog = true
+                                }
                             )
-                        }
-                    } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            items(items = uiState.modules, key = { it.id }) { mod ->
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-                                        .padding(16.dp)
+
+                            Box {
+                                KinetyHeaderIconButton(
+                                    icon = Icons.Default.MoreHoriz,
+                                    contentDescription = "Más opciones",
+                                    onClick = { showMoreMenu = true }
+                                )
+
+                                DropdownMenu(
+                                    expanded = showMoreMenu,
+                                    onDismissRequest = { showMoreMenu = false },
+                                    containerColor = LocalKinetyColors.current.popover
                                 ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Actualizar") },
+                                        leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            onReload()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Nuevo módulo") },
+                                        leadingIcon = { Icon(Icons.Default.Layers, contentDescription = null) },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            showAddModuleDialog = true
+                                        }
+                                    )
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "Eliminar proyecto",
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            showDeleteProjectDialog = true
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // ==========================================
+                    // 2. SEGMENTED PILL SECTION BAR (Issues | Módulos)
+                    // ==========================================
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        ProjectSectionTabPill(
+                            icon = Icons.Rounded.RadioButtonChecked,
+                            label = "Issues",
+                            count = uiState.issues.size,
+                            isSelected = uiState.selectedTab == 0,
+                            onClick = { onSelectTab(0) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ProjectSectionTabPill(
+                            icon = Icons.Default.Layers,
+                            label = "Módulos",
+                            count = uiState.modules.size,
+                            isSelected = uiState.selectedTab == 1,
+                            onClick = { onSelectTab(1) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    if (uiState.selectedTab == 0) {
+                        // ==========================================
+                        // 3. VIEW SWITCHER (Board | List) + SEARCH + FILTERS
+                        // ==========================================
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            // Row A: Search input + Mías + Assignee Avatars + Unassigned
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                // Compact Web-style Search Box
+                                WebCompactSearchField(
+                                    value = uiState.searchQuery,
+                                    onValueChange = onSearchQueryChange,
+                                    placeholder = "Buscar por título o có...",
+                                    modifier = Modifier.weight(1f)
+                                )
+
+                                // "Mías" toggle pill
+                                WebFilterPill(
+                                    label = "Mías",
+                                    isActive = uiState.onlyMine,
+                                    onClick = onToggleOnlyMine
+                                )
+
+                                // Quick Assignee Avatars (overlapping, like Web)
+                                if (uiState.assignees.isNotEmpty()) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.horizontalScroll(rememberScrollState())
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
+                                        uiState.assignees.take(3).forEachIndexed { idx, assignee ->
+                                            val selected = uiState.selectedAssigneeName.equals(
+                                                assignee.name,
+                                                ignoreCase = true
+                                            )
                                             Box(
                                                 modifier = Modifier
-                                                    .size(32.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                                                    .offset(x = if (idx == 0) 0.dp else (-4 * idx).dp)
+                                                    .size(28.dp)
+                                                    .clip(CircleShape)
+                                                    .border(
+                                                        width = if (selected) 2.dp else 1.5.dp,
+                                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                                        else MaterialTheme.colorScheme.background,
+                                                        shape = CircleShape
+                                                    )
+                                                    .clickable { onToggleAssignee(assignee.name) },
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Layers,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-
-                                            Spacer(modifier = Modifier.width(12.dp))
-
-                                            Column {
-                                                Text(
-                                                    text = mod.name,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onBackground
-                                                )
-                                                if (mod.description.isNotBlank()) {
-                                                    Text(
-                                                        text = mod.description,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                                Text(
-                                                    text = "${mod.issueCount} issues asociados",
-                                                    fontSize = 11.sp,
-                                                    color = MaterialTheme.colorScheme.primary
+                                                IssueAssigneeAvatar(
+                                                    assigneeName = assignee.name,
+                                                    size = 25.dp
                                                 )
                                             }
                                         }
+                                    }
+                                }
 
-                                        IconButton(onClick = { moduleToDelete = mod }) {
-                                            Icon(
-                                                imageVector = Icons.Default.Delete,
-                                                contentDescription = "Eliminar módulo",
-                                                tint = MaterialTheme.colorScheme.error
+                                // Unassigned toggle button
+                                WebIconFilterButton(
+                                    icon = Icons.Outlined.PersonOff,
+                                    contentDescription = "Sin asignar",
+                                    isActive = uiState.onlyUnassigned,
+                                    onClick = onToggleOnlyUnassigned
+                                )
+                            }
+
+                            // Row B: Filtros + Sort + View Switcher + Issue Count
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    // Filtros pill button
+                                    Row(
+                                        modifier = Modifier
+                                            .height(32.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(
+                                                if (uiState.activeFiltersCount > 0)
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                                else MaterialTheme.colorScheme.surface
                                             )
+                                            .border(
+                                                1.dp,
+                                                if (uiState.activeFiltersCount > 0)
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                                else MaterialTheme.colorScheme.outline,
+                                                RoundedCornerShape(8.dp)
+                                            )
+                                            .clickable { showFiltersSheet = true }
+                                            .padding(horizontal = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.FilterAlt,
+                                            contentDescription = "Filtros",
+                                            tint = if (uiState.activeFiltersCount > 0)
+                                                MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = if (uiState.activeFiltersCount > 0)
+                                                "Filtros (${uiState.activeFiltersCount})"
+                                            else "Filtros",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (uiState.activeFiltersCount > 0)
+                                                MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onBackground
+                                        )
+                                    }
+
+                                    // Sort / Display options icon button
+                                    Box {
+                                        WebIconFilterButton(
+                                            icon = Icons.Outlined.Tune,
+                                            contentDescription = "Ordenar",
+                                            isActive = uiState.sortMode != ProjectIssueSortMode.UPDATED,
+                                            onClick = { showSortMenu = true }
+                                        )
+                                        DropdownMenu(
+                                            expanded = showSortMenu,
+                                            onDismissRequest = { showSortMenu = false },
+                                            containerColor = LocalKinetyColors.current.popover
+                                        ) {
+                                            ProjectIssueSortMode.entries.forEach { mode ->
+                                                DropdownMenuItem(
+                                                    text = { Text(mode.label, fontSize = 13.sp) },
+                                                    trailingIcon = {
+                                                        if (uiState.sortMode == mode) {
+                                                            Icon(
+                                                                Icons.Rounded.Check,
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.primary,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                        }
+                                                    },
+                                                    onClick = {
+                                                        showSortMenu = false
+                                                        onSelectSortMode(mode)
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // View Switcher (Board | List)
+                                    Row(
+                                        modifier = Modifier
+                                            .height(32.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(MaterialTheme.colorScheme.surface)
+                                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                                            .padding(3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        ViewModeSegmentButton(
+                                            icon = Icons.Outlined.ViewColumn,
+                                            contentDescription = "Tablero",
+                                            isSelected = uiState.viewMode == ProjectIssueViewMode.BOARD,
+                                            onClick = { onSetViewMode(ProjectIssueViewMode.BOARD) }
+                                        )
+                                        ViewModeSegmentButton(
+                                            icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                                            contentDescription = "Lista agrupada",
+                                            isSelected = uiState.viewMode == ProjectIssueViewMode.LIST,
+                                            onClick = { onSetViewMode(ProjectIssueViewMode.LIST) }
+                                        )
+                                    }
+                                }
+
+                                // Right-aligned total count ("25 issues")
+                                Text(
+                                    text = "${uiState.filteredIssues.size} issues",
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        HorizontalDivider(
+                            thickness = 0.8.dp,
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                        )
+
+                        // ==========================================
+                        // 4. ISSUES CONTENT (GROUPED LIST or KANBAN BOARD)
+                        // ==========================================
+                        if (uiState.filteredIssues.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(32.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = if (uiState.issues.isEmpty())
+                                            "No hay issues en este proyecto"
+                                        else
+                                            "Ninguna issue coincide con los filtros",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    if (uiState.issues.isNotEmpty()) {
+                                        TextButton(onClick = onClearFilters) {
+                                            Text("Limpiar filtros")
+                                        }
+                                    } else {
+                                        Text(
+                                            text = "Toca (+) arriba para crear la primera issue.",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (uiState.viewMode == ProjectIssueViewMode.LIST) {
+                            LazyColumn(
+                                contentPadding = PaddingValues(
+                                    start = 14.dp,
+                                    end = 14.dp,
+                                    top = 10.dp,
+                                    bottom = 32.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                items(
+                                    items = uiState.groupedIssues,
+                                    key = { (status, _) -> status.rawValue }
+                                ) { (status, bucket) ->
+                                    KinetyIssueGroupSection(
+                                        status = status,
+                                        issues = bucket,
+                                        isCollapsed = status in uiState.collapsedStatuses,
+                                        onToggleCollapse = { onToggleStatusCollapse(status) },
+                                        onIssueClick = onIssueClick
+                                    )
+                                }
+                            }
+                        } else {
+                            // KANBAN BOARD VIEW
+                            LazyRow(
+                                contentPadding = PaddingValues(
+                                    horizontal = 14.dp,
+                                    vertical = 12.dp
+                                ),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                items(
+                                    items = uiState.groupedIssues,
+                                    key = { (status, _) -> "board-${status.rawValue}" }
+                                ) { (status, bucket) ->
+                                    KanbanStatusColumn(
+                                        status = status,
+                                        issues = bucket,
+                                        onIssueClick = onIssueClick
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        // ==========================================
+                        // MODULES TAB
+                        // ==========================================
+                        if (uiState.modules.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(32.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Este proyecto no tiene módulos.\nToca (+) arriba para agregar uno.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                items(items = uiState.modules, key = { it.id }) { mod ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f))
+                                            .border(
+                                                1.dp,
+                                                MaterialTheme.colorScheme.outline,
+                                                RoundedCornerShape(12.dp)
+                                            )
+                                            .padding(14.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(32.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Layers,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(17.dp)
+                                                    )
+                                                }
+
+                                                Spacer(modifier = Modifier.width(12.dp))
+
+                                                Column {
+                                                    Text(
+                                                        text = mod.name,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onBackground
+                                                    )
+                                                    if (mod.description.isNotBlank()) {
+                                                        Text(
+                                                            text = mod.description,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = "${mod.issueCount} issues asociados",
+                                                        fontSize = 11.sp,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+
+                                            IconButton(onClick = { moduleToDelete = mod }) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Delete,
+                                                    contentDescription = "Eliminar módulo",
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -355,6 +788,188 @@ fun ProjectDetailScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // Filters Bottom Sheet
+    if (showFiltersSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showFiltersSheet = false },
+            sheetState = sheetState,
+            containerColor = LocalKinetyColors.current.popover
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Filtros",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    TextButton(
+                        onClick = {
+                            onClearFilters()
+                            showFiltersSheet = false
+                        }
+                    ) {
+                        Text("Limpiar todo")
+                    }
+                }
+
+                // Status Filter
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Estado",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        IssueStatus.entries.forEach { st ->
+                            val selected = uiState.selectedStatusFilter == st
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                        else MaterialTheme.colorScheme.surface
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outline,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable {
+                                        onSelectStatusFilter(if (selected) null else st)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                IssueStatusIcon(status = st, size = 13.dp)
+                                Text(
+                                    text = st.displayName,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Priority Filter
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Prioridad",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        IssuePriority.entries.forEach { prio ->
+                            val selected = uiState.selectedPriorityFilter == prio
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                        else MaterialTheme.colorScheme.surface
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outline,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable {
+                                        onSelectPriorityFilter(if (selected) null else prio)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(prio.color)
+                                )
+                                Text(
+                                    text = prio.displayName,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Module Filter
+                if (uiState.modules.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Módulo",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            uiState.modules.forEach { mod ->
+                                val selected = uiState.selectedModuleId == mod.id
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(
+                                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                            else MaterialTheme.colorScheme.surface
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (selected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.outline,
+                                            RoundedCornerShape(8.dp)
+                                        )
+                                        .clickable {
+                                            onSelectModuleFilter(if (selected) null else mod.id)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = mod.name,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
@@ -390,5 +1005,335 @@ fun ProjectDetailScreen(
             },
             onDismiss = { showDeleteProjectDialog = false }
         )
+    }
+}
+
+@Composable
+private fun ProjectSectionTabPill(
+    icon: ImageVector,
+    label: String,
+    count: Int,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bg = if (isSelected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
+    val border = if (isSelected) MaterialTheme.colorScheme.outline else Color.Transparent
+    val contentColor = if (isSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(bg)
+            .border(0.8.dp, border, RoundedCornerShape(9.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            color = contentColor,
+            maxLines = 1
+        )
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = count.toString(),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+fun WebCompactSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(9.dp))
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Default.Search,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(15.dp)
+        )
+        Spacer(modifier = Modifier.width(7.dp))
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = TextStyle(
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onBackground
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (value.isNotEmpty()) {
+            Icon(
+                imageVector = Icons.Default.Clear,
+                contentDescription = "Limpiar",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(15.dp)
+                    .clickable { onValueChange("") }
+            )
+        }
+    }
+}
+
+@Composable
+private fun WebFilterPill(
+    label: String,
+    isActive: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(
+                if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                else MaterialTheme.colorScheme.surface
+            )
+            .border(
+                1.dp,
+                if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                else MaterialTheme.colorScheme.outline,
+                RoundedCornerShape(9.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (isActive) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onBackground
+        )
+    }
+}
+
+@Composable
+private fun WebIconFilterButton(
+    icon: ImageVector,
+    contentDescription: String,
+    isActive: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                else MaterialTheme.colorScheme.surface
+            )
+            .border(
+                1.dp,
+                if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                else MaterialTheme.colorScheme.outline,
+                RoundedCornerShape(8.dp)
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (isActive) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp)
+        )
+    }
+}
+
+@Composable
+private fun ViewModeSegmentButton(
+    icon: ImageVector,
+    contentDescription: String,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(width = 28.dp, height = 24.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(
+                if (isSelected) MaterialTheme.colorScheme.surfaceVariant
+                else Color.Transparent
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (isSelected) MaterialTheme.colorScheme.onBackground
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(15.dp)
+        )
+    }
+}
+
+@Composable
+private fun KanbanStatusColumn(
+    status: IssueStatus,
+    issues: List<Issue>,
+    onIssueClick: (String) -> Unit
+) {
+    val extra = LocalKinetyColors.current
+    val columnShape = RoundedCornerShape(14.dp)
+    val borderBrush = Brush.verticalGradient(
+        colors = listOf(extra.topBevel.copy(alpha = 0.14f), MaterialTheme.colorScheme.outline)
+    )
+
+    Column(
+        modifier = Modifier
+            .width(268.dp)
+            .fillMaxHeight()
+            .clip(columnShape)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = if (extra.isDark) 0.72f else 0.92f))
+            .border(1.dp, borderBrush, columnShape)
+            .padding(10.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IssueStatusIcon(status = status, size = 15.dp)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = status.displayName,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
+            Text(
+                text = issues.size.toString(),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            items(items = issues, key = { it.id }) { issue ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f))
+                        .border(0.8.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                        .clickable { onIssueClick(issue.id) }
+                        .padding(11.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = issue.code,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            IssueTypeBadge(type = issue.type)
+                        }
+                        PrioritySignalBadge(priority = issue.priority)
+                    }
+
+                    Text(
+                        text = issue.title,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        lineHeight = 18.sp
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!issue.moduleName.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(0.8.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(5.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = issue.moduleName,
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.width(1.dp))
+                        }
+
+                        IssueAssigneeAvatar(
+                            assigneeName = issue.assigneeName,
+                            size = 20.dp
+                        )
+                    }
+                }
+            }
+        }
     }
 }

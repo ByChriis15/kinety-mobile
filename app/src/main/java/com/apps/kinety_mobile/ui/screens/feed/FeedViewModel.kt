@@ -20,12 +20,15 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-private const val FEED_PAGE_SIZE = 15
+private const val FEED_PAGE_SIZE = 40
 
 data class FeedUiState(
     val activeWorkspace: Workspace? = null,
     val projects: List<Project> = emptyList(),
     val displayedIssues: List<Issue> = emptyList(),
+    val groupedIssues: List<Pair<IssueStatus, List<Issue>>> = emptyList(),
+    val collapsedStatuses: Set<IssueStatus> = emptySet(),
+    val isCompactView: Boolean = true,
     val totalFilteredCount: Int = 0,
     val hasMore: Boolean = false,
     val selectedProjectId: String? = null,
@@ -34,6 +37,8 @@ data class FeedUiState(
     val isSearchExpanded: Boolean = false,
     val isLoadingIssues: Boolean = false,
     val isSyncing: Boolean = false,
+    val isOnline: Boolean = true,
+    val pendingOpsCount: Int = 0,
     val backlogCount: Int = 0,
     val todoCount: Int = 0,
     val inProgressCount: Int = 0,
@@ -45,7 +50,9 @@ private data class FeedFilterState(
     val selectedStatusFilter: String = "all",
     val searchQuery: String = "",
     val isSearchExpanded: Boolean = false,
-    val visibleCount: Int = FEED_PAGE_SIZE
+    val visibleCount: Int = FEED_PAGE_SIZE,
+    val collapsedStatuses: Set<IssueStatus> = emptySet(),
+    val isCompactView: Boolean = true
 )
 
 private data class FeedDataSnapshot(
@@ -53,7 +60,9 @@ private data class FeedDataSnapshot(
     val projects: List<Project>,
     val activeWorkspace: Workspace?,
     val isLoadingIssues: Boolean,
-    val isSyncing: Boolean
+    val isSyncing: Boolean,
+    val isOnline: Boolean,
+    val pendingOpsCount: Int
 )
 
 class FeedViewModel(
@@ -65,19 +74,29 @@ class FeedViewModel(
     private val _snackbarMessages = MutableSharedFlow<String>()
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
+    private val syncStatusFlow = combine(
+        repository.isLoadingIssuesFlow,
+        repository.isSyncingFlow,
+        repository.isOnlineFlow,
+        repository.pendingOpsCountFlow
+    ) { isLoading, isSyncing, isOnline, pendingOps ->
+        SyncMeta(isLoading, isSyncing, isOnline, pendingOps)
+    }
+
     private val dataSnapshot = combine(
         repository.issuesFlow,
         repository.projectsFlow,
         repository.activeWorkspaceFlow,
-        repository.isLoadingIssuesFlow,
-        repository.isSyncingFlow
-    ) { issues, projects, workspace, isLoading, isSyncing ->
+        syncStatusFlow
+    ) { issues, projects, workspace, sync ->
         FeedDataSnapshot(
             issues = issues,
             projects = projects,
             activeWorkspace = workspace,
-            isLoadingIssues = isLoading,
-            isSyncing = isSyncing
+            isLoadingIssues = sync.isLoadingIssues,
+            isSyncing = sync.isSyncing,
+            isOnline = sync.isOnline,
+            pendingOpsCount = sync.pendingOpsCount
         )
     }
 
@@ -100,11 +119,25 @@ class FeedViewModel(
         } else {
             filtered.take(filter.visibleCount)
         }
+        val statusOrder = listOf(
+            IssueStatus.BACKLOG,
+            IssueStatus.TODO,
+            IssueStatus.IN_PROGRESS,
+            IssueStatus.DONE,
+            IssueStatus.CANCELLED
+        )
+        val grouped = statusOrder.mapNotNull { status ->
+            val bucket = displayed.filter { it.status == status }
+            if (bucket.isNotEmpty()) status to bucket else null
+        }
 
         FeedUiState(
             activeWorkspace = data.activeWorkspace,
             projects = data.projects,
             displayedIssues = displayed,
+            groupedIssues = grouped,
+            collapsedStatuses = filter.collapsedStatuses,
+            isCompactView = filter.isCompactView,
             totalFilteredCount = filtered.size,
             hasMore = filtered.size > filter.visibleCount,
             selectedProjectId = filter.selectedProjectId,
@@ -113,6 +146,8 @@ class FeedViewModel(
             isSearchExpanded = filter.isSearchExpanded,
             isLoadingIssues = data.isLoadingIssues,
             isSyncing = data.isSyncing,
+            isOnline = data.isOnline,
+            pendingOpsCount = data.pendingOpsCount,
             backlogCount = data.issues.count { it.status == IssueStatus.BACKLOG },
             todoCount = data.issues.count { it.status == IssueStatus.TODO },
             inProgressCount = data.issues.count { it.status == IssueStatus.IN_PROGRESS },
@@ -182,6 +217,21 @@ class FeedViewModel(
         filterState.update { it.copy(visibleCount = it.visibleCount + FEED_PAGE_SIZE) }
     }
 
+    fun toggleStatusGroupCollapse(status: IssueStatus) {
+        filterState.update { current ->
+            val next = if (status in current.collapsedStatuses) {
+                current.collapsedStatuses - status
+            } else {
+                current.collapsedStatuses + status
+            }
+            current.copy(collapsedStatuses = next)
+        }
+    }
+
+    fun toggleCompactView() {
+        filterState.update { it.copy(isCompactView = !it.isCompactView) }
+    }
+
     fun syncIssues() {
         val projectId = filterState.value.selectedProjectId
         viewModelScope.launch {
@@ -199,3 +249,10 @@ class FeedViewModel(
         }
     }
 }
+
+private data class SyncMeta(
+    val isLoadingIssues: Boolean,
+    val isSyncing: Boolean,
+    val isOnline: Boolean,
+    val pendingOpsCount: Int
+)

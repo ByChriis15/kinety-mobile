@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.apps.kinety_mobile.data.model.Issue
+import com.apps.kinety_mobile.data.model.IssuePriority
+import com.apps.kinety_mobile.data.model.IssueStatus
 import com.apps.kinety_mobile.data.model.Project
 import com.apps.kinety_mobile.data.model.ProjectModule
 import com.apps.kinety_mobile.data.repository.KinetyRepository
@@ -13,16 +15,48 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+enum class ProjectIssueViewMode {
+    LIST,
+    BOARD
+}
+
+enum class ProjectIssueSortMode(val label: String) {
+    UPDATED("Más recientes"),
+    PRIORITY("Prioridad"),
+    CODE("Código")
+}
+
+data class ProjectAssigneeOption(
+    val id: String?,
+    val name: String
+)
 
 data class ProjectDetailUiState(
     val projectId: String = "",
     val project: Project? = null,
     val modules: List<ProjectModule> = emptyList(),
     val issues: List<Issue> = emptyList(),
+    val filteredIssues: List<Issue> = emptyList(),
+    val groupedIssues: List<Pair<IssueStatus, List<Issue>>> = emptyList(),
+    val assignees: List<ProjectAssigneeOption> = emptyList(),
     val isLoading: Boolean = true,
-    val selectedTab: Int = 0
+    val selectedTab: Int = 0,
+    val viewMode: ProjectIssueViewMode = ProjectIssueViewMode.LIST,
+    val searchQuery: String = "",
+    val onlyMine: Boolean = false,
+    val onlyUnassigned: Boolean = false,
+    val selectedAssigneeName: String? = null,
+    val selectedStatusFilter: IssueStatus? = null,
+    val selectedPriorityFilter: IssuePriority? = null,
+    val selectedModuleId: String? = null,
+    val sortMode: ProjectIssueSortMode = ProjectIssueSortMode.UPDATED,
+    val collapsedStatuses: Set<IssueStatus> = emptySet(),
+    val activeFiltersCount: Int = 0
 )
 
 sealed interface ProjectDetailUiEvent {
@@ -43,11 +77,41 @@ class ProjectDetailViewModel(
     private val _events = MutableSharedFlow<ProjectDetailUiEvent>()
     val events: SharedFlow<ProjectDetailUiEvent> = _events.asSharedFlow()
 
+    private var currentUserId: String = ""
+    private var currentUserName: String = ""
+    private var currentUserEmail: String = ""
+
     init {
         if (projectId.isNotBlank()) {
-            reload()
             viewModelScope.launch {
+                currentUserId = repository.userIdFlow.first()
+                currentUserName = repository.userNameFlow.first()
+                currentUserEmail = repository.userEmailFlow.first()
                 repository.setLastProjectId(projectId)
+                reload()
+            }
+            // Observe global issues stream so edits/creates reflect immediately
+            viewModelScope.launch {
+                combine(
+                    repository.issuesFlow,
+                    repository.projectsFlow
+                ) { allIssues, allProjects ->
+                    val proj = allProjects.firstOrNull { it.id == projectId }
+                    val projIssues = allIssues.filter { it.projectId == projectId }
+                    proj to projIssues
+                }.collect { (proj, projIssues) ->
+                    if (proj != null || projIssues.isNotEmpty()) {
+                        _uiState.update { current ->
+                            val nextIssues = if (projIssues.isNotEmpty() || !current.isLoading) projIssues else current.issues
+                            recomputeDerived(
+                                current.copy(
+                                    project = proj ?: current.project,
+                                    issues = nextIssues
+                                )
+                            )
+                        }
+                    }
+                }
             }
         } else {
             _uiState.update { it.copy(isLoading = false) }
@@ -59,12 +123,14 @@ class ProjectDetailViewModel(
             val project = repository.getProjectById(projectId)
             val modules = repository.getModulesForProject(projectId)
             val issues = repository.getIssuesForProject(projectId)
-            _uiState.update {
-                it.copy(
-                    project = project,
-                    modules = modules,
-                    issues = issues,
-                    isLoading = false
+            _uiState.update { current ->
+                recomputeDerived(
+                    current.copy(
+                        project = project ?: current.project,
+                        modules = modules,
+                        issues = issues,
+                        isLoading = false
+                    )
                 )
             }
         }
@@ -72,6 +138,96 @@ class ProjectDetailViewModel(
 
     fun selectTab(tabIndex: Int) {
         _uiState.update { it.copy(selectedTab = tabIndex) }
+    }
+
+    fun setViewMode(mode: ProjectIssueViewMode) {
+        _uiState.update { it.copy(viewMode = mode) }
+    }
+
+    fun onSearchQueryChange(query: String) {
+        _uiState.update { recomputeDerived(it.copy(searchQuery = query)) }
+    }
+
+    fun toggleOnlyMine() {
+        _uiState.update { current ->
+            val next = !current.onlyMine
+            recomputeDerived(
+                current.copy(
+                    onlyMine = next,
+                    onlyUnassigned = if (next) false else current.onlyUnassigned,
+                    selectedAssigneeName = if (next) null else current.selectedAssigneeName
+                )
+            )
+        }
+    }
+
+    fun toggleOnlyUnassigned() {
+        _uiState.update { current ->
+            val next = !current.onlyUnassigned
+            recomputeDerived(
+                current.copy(
+                    onlyUnassigned = next,
+                    onlyMine = if (next) false else current.onlyMine,
+                    selectedAssigneeName = if (next) null else current.selectedAssigneeName
+                )
+            )
+        }
+    }
+
+    fun toggleAssigneeFilter(assigneeName: String) {
+        _uiState.update { current ->
+            val next = if (current.selectedAssigneeName == assigneeName) null else assigneeName
+            recomputeDerived(
+                current.copy(
+                    selectedAssigneeName = next,
+                    onlyMine = if (next != null) false else current.onlyMine,
+                    onlyUnassigned = if (next != null) false else current.onlyUnassigned
+                )
+            )
+        }
+    }
+
+    fun setStatusFilter(status: IssueStatus?) {
+        _uiState.update { recomputeDerived(it.copy(selectedStatusFilter = status)) }
+    }
+
+    fun setPriorityFilter(priority: IssuePriority?) {
+        _uiState.update { recomputeDerived(it.copy(selectedPriorityFilter = priority)) }
+    }
+
+    fun setModuleFilter(moduleId: String?) {
+        _uiState.update { recomputeDerived(it.copy(selectedModuleId = moduleId)) }
+    }
+
+    fun setSortMode(sortMode: ProjectIssueSortMode) {
+        _uiState.update { recomputeDerived(it.copy(sortMode = sortMode)) }
+    }
+
+    fun clearAllFilters() {
+        _uiState.update { current ->
+            recomputeDerived(
+                current.copy(
+                    searchQuery = "",
+                    onlyMine = false,
+                    onlyUnassigned = false,
+                    selectedAssigneeName = null,
+                    selectedStatusFilter = null,
+                    selectedPriorityFilter = null,
+                    selectedModuleId = null
+                )
+            )
+        }
+    }
+
+    fun toggleStatusGroupCollapse(status: IssueStatus) {
+        _uiState.update { current ->
+            val next = if (status in current.collapsedStatuses) {
+                current.collapsedStatuses - status
+            } else {
+                current.collapsedStatuses + status
+            }
+            current.copy(collapsedStatuses = next)
+        }
     }
 
     fun addModule(name: String, description: String) {
@@ -103,5 +259,77 @@ class ProjectDetailViewModel(
             repository.deleteProject(currentProject.id)
             _events.emit(ProjectDetailUiEvent.ProjectDeleted)
         }
+    }
+
+    private fun recomputeDerived(state: ProjectDetailUiState): ProjectDetailUiState {
+        val query = state.searchQuery.trim()
+        val assignees = state.issues
+            .mapNotNull { issue ->
+                val name = issue.assigneeName?.trim()
+                if (name.isNullOrBlank()) null else ProjectAssigneeOption(issue.assigneeId, name)
+            }
+            .distinctBy { it.name.lowercase() }
+            .take(5)
+
+        val filtered = state.issues.filter { issue ->
+            val matchesQuery = query.isEmpty() ||
+                issue.title.contains(query, ignoreCase = true) ||
+                issue.code.contains(query, ignoreCase = true) ||
+                issue.description.contains(query, ignoreCase = true)
+
+            val matchesMine = !state.onlyMine || isAssignedToCurrentUser(issue)
+            val matchesUnassigned = !state.onlyUnassigned ||
+                (issue.assigneeId.isNullOrBlank() && issue.assigneeName.isNullOrBlank())
+            val matchesAssignee = state.selectedAssigneeName == null ||
+                issue.assigneeName.equals(state.selectedAssigneeName, ignoreCase = true)
+            val matchesStatus = state.selectedStatusFilter == null ||
+                issue.status == state.selectedStatusFilter
+            val matchesPriority = state.selectedPriorityFilter == null ||
+                issue.priority == state.selectedPriorityFilter
+            val matchesModule = state.selectedModuleId == null ||
+                issue.moduleId == state.selectedModuleId ||
+                issue.modules.any { it.id == state.selectedModuleId }
+
+            matchesQuery && matchesMine && matchesUnassigned && matchesAssignee &&
+                matchesStatus && matchesPriority && matchesModule
+        }
+
+        val sorted = when (state.sortMode) {
+            ProjectIssueSortMode.UPDATED -> filtered.sortedByDescending { it.updatedAt }
+            ProjectIssueSortMode.PRIORITY -> filtered.sortedBy { it.priority.ordinal }
+            ProjectIssueSortMode.CODE -> filtered.sortedBy { it.code }
+        }
+
+        val statusOrder = listOf(
+            IssueStatus.BACKLOG,
+            IssueStatus.TODO,
+            IssueStatus.IN_PROGRESS,
+            IssueStatus.DONE,
+            IssueStatus.CANCELLED
+        )
+        val grouped = statusOrder.mapNotNull { status ->
+            val bucket = sorted.filter { it.status == status }
+            if (bucket.isNotEmpty()) status to bucket else null
+        }
+
+        val activeFiltersCount = listOfNotNull(
+            state.selectedStatusFilter,
+            state.selectedPriorityFilter,
+            state.selectedModuleId
+        ).size
+
+        return state.copy(
+            filteredIssues = sorted,
+            groupedIssues = grouped,
+            assignees = assignees,
+            activeFiltersCount = activeFiltersCount
+        )
+    }
+
+    private fun isAssignedToCurrentUser(issue: Issue): Boolean {
+        if (currentUserId.isNotBlank() && issue.assigneeId == currentUserId) return true
+        if (currentUserEmail.isNotBlank() && issue.assigneeEmail.equals(currentUserEmail, ignoreCase = true)) return true
+        if (currentUserName.isNotBlank() && issue.assigneeName.equals(currentUserName, ignoreCase = true)) return true
+        return false
     }
 }
