@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,11 +24,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.PersonOutline
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,9 +45,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,13 +65,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.apps.kinety_mobile.data.model.IssueGoal
+import com.apps.kinety_mobile.data.model.IssueLabel
 import com.apps.kinety_mobile.data.model.IssuePriority
 import com.apps.kinety_mobile.data.model.IssueStatus
+import com.apps.kinety_mobile.data.model.IssueType
 import com.apps.kinety_mobile.data.model.Project
 import com.apps.kinety_mobile.data.model.ProjectModule
 import com.apps.kinety_mobile.data.model.User
 import com.apps.kinety_mobile.di.KinetyViewModelFactory
 import com.apps.kinety_mobile.ui.components.parseHexColorOrDefault
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 @Composable
 fun UpsertIssueRoute(
@@ -80,33 +100,48 @@ fun UpsertIssueRoute(
         uiState = uiState,
         onBack = onBack,
         onSelectProject = viewModel::selectProject,
-        onSelectModule = viewModel::selectModule,
+        onToggleModule = viewModel::toggleModule,
+        onSelectGoal = viewModel::selectGoal,
+        onToggleLabel = viewModel::toggleLabel,
         onSelectAssignee = viewModel::selectAssignee,
+        onAssignToMe = viewModel::assignToMe,
         onTitleChange = viewModel::onTitleChange,
         onDescriptionChange = viewModel::onDescriptionChange,
         onSelectPriority = viewModel::selectPriority,
         onSelectStatus = viewModel::selectStatus,
+        onSelectType = viewModel::selectType,
+        onDueDateChange = viewModel::onDueDateChange,
+        onReviewedChange = viewModel::onReviewedChange,
+        onReviewNotesChange = viewModel::onReviewNotesChange,
         onSave = viewModel::saveIssue
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun UpsertIssueScreen(
     uiState: UpsertIssueUiState,
     onBack: () -> Unit,
     onSelectProject: (Project) -> Unit,
-    onSelectModule: (ProjectModule?) -> Unit,
+    onToggleModule: (ProjectModule) -> Unit,
+    onSelectGoal: (IssueGoal?) -> Unit,
+    onToggleLabel: (IssueLabel) -> Unit,
     onSelectAssignee: (User?) -> Unit,
+    onAssignToMe: () -> Unit,
     onTitleChange: (String) -> Unit,
     onDescriptionChange: (String) -> Unit,
     onSelectPriority: (IssuePriority) -> Unit,
     onSelectStatus: (IssueStatus) -> Unit,
+    onSelectType: (IssueType) -> Unit,
+    onDueDateChange: (String?) -> Unit,
+    onReviewedChange: (Boolean) -> Unit,
+    onReviewNotesChange: (String) -> Unit,
     onSave: () -> Unit
 ) {
     var isProjectDropdownExpanded by remember { mutableStateOf(false) }
-    var isModuleDropdownExpanded by remember { mutableStateOf(false) }
+    var isGoalDropdownExpanded by remember { mutableStateOf(false) }
     var isAssigneeDropdownExpanded by remember { mutableStateOf(false) }
+    var showDatePicker by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -132,11 +167,19 @@ fun UpsertIssueScreen(
                         onClick = onSave,
                         enabled = !uiState.isSaving
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = "Guardar",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                        if (uiState.isSaving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Guardar",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
@@ -167,14 +210,8 @@ fun UpsertIssueScreen(
             ) {
                 // Project Selector
                 Column {
-                    Text(
-                        text = "PROYECTO *",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    SectionLabel("PROYECTO *")
                     Spacer(modifier = Modifier.height(6.dp))
-
                     Box {
                         Row(
                             modifier = Modifier
@@ -182,7 +219,7 @@ fun UpsertIssueScreen(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-                                .clickable { isProjectDropdownExpanded = true }
+                                .clickable(enabled = !uiState.isEditMode) { isProjectDropdownExpanded = true }
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -192,7 +229,9 @@ fun UpsertIssueScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.Medium
                             )
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (!uiState.isEditMode) {
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
 
                         DropdownMenu(
@@ -212,55 +251,40 @@ fun UpsertIssueScreen(
                     }
                 }
 
-                // Module Selector
+                // Issue Type Selector
                 Column {
-                    Text(
-                        text = "MÓDULO (Opcional)",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Box {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-                                .clickable { isModuleDropdownExpanded = true }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = uiState.selectedModule?.name
-                                    ?: if (uiState.modules.isEmpty()) "Sin módulos disponibles" else "Ninguno",
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-
-                        DropdownMenu(
-                            expanded = isModuleDropdownExpanded,
-                            onDismissRequest = { isModuleDropdownExpanded = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Ninguno / General") },
-                                onClick = {
-                                    onSelectModule(null)
-                                    isModuleDropdownExpanded = false
-                                }
-                            )
-                            uiState.modules.forEach { mod ->
-                                DropdownMenuItem(
-                                    text = { Text(mod.name) },
-                                    onClick = {
-                                        onSelectModule(mod)
-                                        isModuleDropdownExpanded = false
-                                    }
+                    SectionLabel("TIPO")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        IssueType.entries.forEach { t ->
+                            val isSelected = uiState.type == t
+                            val accent = MaterialTheme.colorScheme.primary
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSelected) accent.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant)
+                                    .border(1.dp, if (isSelected) accent else MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                                    .clickable { onSelectType(t) }
+                                    .padding(vertical = 10.dp, horizontal = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (t == IssueType.ISSUE) Icons.Default.BugReport else Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = t.displayName,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -292,36 +316,29 @@ fun UpsertIssueScreen(
 
                 // Priority Selection Chips
                 Column {
-                    Text(
-                        text = "PRIORIDAD",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    SectionLabel("PRIORIDAD")
                     Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf(IssuePriority.URGENT, IssuePriority.HIGH, IssuePriority.MEDIUM, IssuePriority.LOW).forEach { prio ->
+                        IssuePriority.entries.forEach { prio ->
                             val isSelected = uiState.priority == prio
                             val bgColor = if (isSelected) prio.color.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant
                             val borderColor = if (isSelected) prio.color else MaterialTheme.colorScheme.outline
 
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(bgColor)
                                     .border(1.dp, borderColor, RoundedCornerShape(8.dp))
                                     .clickable { onSelectPriority(prio) }
-                                    .padding(vertical = 8.dp),
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = prio.displayName,
-                                    fontSize = 11.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSelected) prio.color else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -332,36 +349,29 @@ fun UpsertIssueScreen(
 
                 // Status Selection Chips
                 Column {
-                    Text(
-                        text = "ESTADO INICIAL",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    SectionLabel(if (uiState.isEditMode) "ESTADO" else "ESTADO INICIAL")
                     Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf(IssueStatus.BACKLOG, IssueStatus.TODO, IssueStatus.IN_PROGRESS, IssueStatus.DONE).forEach { st ->
+                        IssueStatus.entries.forEach { st ->
                             val isSelected = uiState.status == st
                             val bgColor = if (isSelected) st.color.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant
                             val borderColor = if (isSelected) st.color else MaterialTheme.colorScheme.outline
 
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(bgColor)
                                     .border(1.dp, borderColor, RoundedCornerShape(8.dp))
                                     .clickable { onSelectStatus(st) }
-                                    .padding(vertical = 8.dp),
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = st.displayName,
-                                    fontSize = 11.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSelected) st.color else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -370,16 +380,216 @@ fun UpsertIssueScreen(
                     }
                 }
 
+                // Due Date Picker Row
+                Column {
+                    SectionLabel("FECHA LÍMITE (Opcional)")
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                            .clickable { showDatePicker = true }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.CalendarToday,
+                                contentDescription = null,
+                                tint = if (uiState.dueDate != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = uiState.dueDate ?: "Sin fecha límite",
+                                color = if (uiState.dueDate != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 14.sp
+                            )
+                        }
+                        if (uiState.dueDate != null) {
+                            IconButton(
+                                onClick = { onDueDateChange(null) },
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Quitar fecha",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Multi-Modules Selector
+                if (uiState.modules.isNotEmpty()) {
+                    Column {
+                        SectionLabel("MÓDULOS (Selección múltiple)")
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            uiState.modules.forEach { mod ->
+                                val isSelected = mod.id in uiState.selectedModuleIds
+                                val modColor = parseHexColorOrDefault(mod.color, MaterialTheme.colorScheme.primary)
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (isSelected) modColor.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant)
+                                        .border(1.dp, if (isSelected) modColor else MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                                        .clickable { onToggleModule(mod) }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(modColor)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = mod.name,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Goal Selector
+                if (uiState.projectGoals.isNotEmpty()) {
+                    Column {
+                        SectionLabel("META / GOAL (Opcional)")
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Box {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                                    .clickable { isGoalDropdownExpanded = true }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.Flag,
+                                        contentDescription = null,
+                                        tint = if (uiState.selectedGoal != null) {
+                                            parseHexColorOrDefault(uiState.selectedGoal.color, MaterialTheme.colorScheme.primary)
+                                        } else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = uiState.selectedGoal?.name ?: "Sin meta asociada",
+                                        color = if (uiState.selectedGoal != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            DropdownMenu(
+                                expanded = isGoalDropdownExpanded,
+                                onDismissRequest = { isGoalDropdownExpanded = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Sin meta") },
+                                    onClick = {
+                                        onSelectGoal(null)
+                                        isGoalDropdownExpanded = false
+                                    }
+                                )
+                                uiState.projectGoals.forEach { goal ->
+                                    DropdownMenuItem(
+                                        text = { Text("${goal.name} (${goal.progressPercent}%)") },
+                                        onClick = {
+                                            onSelectGoal(goal)
+                                            isGoalDropdownExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Labels Selector
+                if (uiState.projectLabels.isNotEmpty()) {
+                    Column {
+                        SectionLabel("ETIQUETAS (Opcional)")
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            uiState.projectLabels.forEach { label ->
+                                val isSelected = label.id in uiState.selectedLabelIds
+                                val labelColor = parseHexColorOrDefault(label.color, MaterialTheme.colorScheme.primary)
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (isSelected) labelColor.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant)
+                                        .border(1.dp, if (isSelected) labelColor else MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
+                                        .clickable { onToggleLabel(label) }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(labelColor)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = label.name,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) labelColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Assignee Selector
                 Column {
-                    Text(
-                        text = "ASIGNADO A (Miembros del proyecto)",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SectionLabel("ASIGNADO A (Miembros del proyecto)")
+                        val isAssignedToMe = uiState.currentUserId.isNotBlank() &&
+                            uiState.selectedAssignee?.id == uiState.currentUserId
+                        if (uiState.currentUserId.isNotBlank() && !isAssignedToMe) {
+                            Text(
+                                text = "Asignarme a mí",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(onClick = onAssignToMe)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(6.dp))
-
                     Box {
                         Row(
                             modifier = Modifier
@@ -487,7 +697,8 @@ fun UpsertIssueScreen(
                                             }
                                             Spacer(modifier = Modifier.width(10.dp))
                                             Column {
-                                                Text(member.name, fontWeight = FontWeight.Medium, fontSize = 13.5.sp)
+                                                val displayName = if (member.id == uiState.currentUserId) "${member.name} (Tú)" else member.name
+                                                Text(displayName, fontWeight = FontWeight.Medium, fontSize = 13.5.sp)
                                                 if (member.email.isNotBlank()) {
                                                     Text(
                                                         member.email,
@@ -504,6 +715,57 @@ fun UpsertIssueScreen(
                                     }
                                 )
                             }
+                        }
+                    }
+                }
+
+                // Review Status (in edit mode)
+                if (uiState.isEditMode) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Verified,
+                                    contentDescription = null,
+                                    tint = if (uiState.reviewed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Marcada como revisada",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Switch(
+                                checked = uiState.reviewed,
+                                onCheckedChange = onReviewedChange
+                            )
+                        }
+                        if (uiState.reviewed || uiState.reviewNotes.isNotBlank()) {
+                            OutlinedTextField(
+                                value = uiState.reviewNotes,
+                                onValueChange = onReviewNotesChange,
+                                label = { Text("Notas de revisión") },
+                                placeholder = { Text("Comentarios de QA o validación…") },
+                                minLines = 2,
+                                maxLines = 4,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp)
+                            )
                         }
                     }
                 }
@@ -528,15 +790,59 @@ fun UpsertIssueScreen(
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
-                    Text(
-                        text = if (uiState.isEditMode) "Actualizar Issue" else "Crear Issue",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
+                    if (uiState.isSaving) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else {
+                        Text(
+                            text = if (uiState.isEditMode) "Actualizar Issue" else "Crear Issue",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(40.dp))
             }
         }
     }
+
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState()
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val millis = datePickerState.selectedDateMillis
+                        if (millis != null) {
+                            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                                timeZone = TimeZone.getTimeZone("UTC")
+                            }
+                            onDueDateChange(sdf.format(Date(millis)))
+                        }
+                        showDatePicker = false
+                    }
+                ) { Text("Aceptar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("Cancelar") }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }

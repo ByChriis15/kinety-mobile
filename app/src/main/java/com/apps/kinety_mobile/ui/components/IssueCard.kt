@@ -133,6 +133,52 @@ fun IssueCard(
                     )
                 }
 
+                // Compact metadata badges (due date, subtasks, comments, reviewed)
+                val hasMetaBadges = !issue.dueDate.isNullOrBlank() ||
+                    issue.subtasksTotal > 0 ||
+                    issue.commentsCount > 0 ||
+                    issue.reviewed
+                if (hasMetaBadges) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!issue.dueDate.isNullOrBlank()) {
+                            Text(
+                                text = "📅 ${issue.dueDate}",
+                                fontSize = 10.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (issue.subtasksTotal > 0) {
+                            Text(
+                                text = "☑ ${issue.subtasksDone}/${issue.subtasksTotal}",
+                                fontSize = 10.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (issue.commentsCount > 0) {
+                            Text(
+                                text = "💬 ${issue.commentsCount}",
+                                fontSize = 10.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (issue.reviewed) {
+                            Text(
+                                text = "✓ Revisada",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = com.apps.kinety_mobile.ui.theme.StatusDone
+                            )
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(11.dp))
 
                 // Footer Row: Status Chip + Assignee avatar & meta
