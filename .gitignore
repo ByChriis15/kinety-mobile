@@ -18,3 +18,5 @@ keystore.properties
 .externalNativeBuild
 .cxx
 .kotlin/
+play-service-account.json
+tools/play-console/node_modules/
