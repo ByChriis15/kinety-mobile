@@ -10,6 +10,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -41,9 +43,36 @@ fun KinetyApp() {
     val mainViewModel: MainViewModel = viewModel(factory = KinetyViewModelFactory.Factory)
     val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
 
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        mainViewModel.onAppResumed()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        mainViewModel.onAppPaused()
+    }
+
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
+
+    // Keep Carion AI aware of what screen/project/issue the user is currently viewing
+    LaunchedEffect(navBackStackEntry) {
+        val route = navBackStackEntry?.destination?.route.orEmpty()
+        val args = navBackStackEntry?.arguments
+        when {
+            route.startsWith("issue_detail/") -> mainViewModel.updateUIContext(
+                view = "issue",
+                issueId = args?.getString("issueId")
+            )
+            route.startsWith("project_detail/") -> mainViewModel.updateUIContext(
+                view = "project",
+                projectId = args?.getString("projectId")
+            )
+            route == Screen.Projects.route -> mainViewModel.updateUIContext(view = "projects")
+            route == Screen.Inbox.route -> mainViewModel.updateUIContext(view = "inbox")
+            route == Screen.Settings.route -> mainViewModel.updateUIContext(view = "settings")
+            else -> mainViewModel.updateUIContext(view = "feed")
+        }
+    }
 
     LaunchedEffect(Unit) {
         mainViewModel.events.collect { event ->
@@ -156,6 +185,9 @@ fun KinetyApp() {
                         onBack = { navController.popBackStack() },
                         onEdit = { id ->
                             navController.navigate(Screen.UpsertIssue.createRoute(issueId = id))
+                        },
+                        onOpenIssue = { targetId ->
+                            navController.navigate(Screen.IssueDetail.createRoute(targetId))
                         }
                     )
                 }
@@ -237,16 +269,31 @@ fun KinetyApp() {
             if (uiState.isCarionOpen) {
                 CarionDrawer(
                     actions = uiState.aiActions,
+                    chats = uiState.agentChats,
+                    activeChatId = uiState.activeChatId,
                     agentBusy = uiState.agentBusy,
+                    agentAutoMode = uiState.agentAutoMode,
                     activeWorkspaceName = uiState.activeWorkspace?.name,
                     promptInput = uiState.carionPromptInput,
+                    attachedImagesCount = uiState.carionAttachedImages.size,
                     errorMessage = uiState.carionErrorMessage,
                     onPromptChange = mainViewModel::onCarionPromptChange,
+                    onAttachImage = mainViewModel::attachCarionImage,
+                    onRemoveImage = mainViewModel::removeCarionImage,
                     onSendPrompt = { mainViewModel.sendCarionPrompt() },
                     onSelectSuggestion = { suggestion -> mainViewModel.sendCarionPrompt(suggestion) },
                     onConfirmAction = mainViewModel::confirmCarionAction,
                     onCancelAction = mainViewModel::cancelCarionAction,
+                    onRestoreAction = mainViewModel::restoreCarionAction,
+                    onRateAction = mainViewModel::rateCarionAction,
+                    onToggleAutoMode = mainViewModel::toggleCarionAutoMode,
+                    onSelectChat = mainViewModel::selectCarionChat,
+                    onDeleteChat = mainViewModel::deleteCarionChat,
                     onNewChat = mainViewModel::startNewCarionChat,
+                    onOpenIssue = { issueId ->
+                        mainViewModel.closeCarion()
+                        navController.navigate(Screen.IssueDetail.createRoute(issueId))
+                    },
                     onDismiss = mainViewModel::closeCarion
                 )
             }

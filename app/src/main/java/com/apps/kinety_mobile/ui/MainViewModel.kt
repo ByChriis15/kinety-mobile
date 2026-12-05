@@ -3,6 +3,8 @@ package com.apps.kinety_mobile.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.apps.kinety_mobile.data.model.AIAction
+import com.apps.kinety_mobile.data.model.AgentChat
+import com.apps.kinety_mobile.data.model.AgentUIContext
 import com.apps.kinety_mobile.data.model.IssueStatus
 import com.apps.kinety_mobile.data.model.Workspace
 import com.apps.kinety_mobile.data.repository.KinetyRepository
@@ -26,11 +28,15 @@ data class MainUiState(
     val unreadCount: Int = 0,
     val myActiveIssuesCount: Int = 0,
     val agentBusy: Boolean = false,
+    val agentAutoMode: Boolean = false,
+    val agentChats: List<AgentChat> = emptyList(),
+    val activeChatId: String? = null,
     val aiActions: List<AIAction> = emptyList(),
     val hasPendingAgentAction: Boolean = false,
     val isSectionsOpen: Boolean = false,
     val isCarionOpen: Boolean = false,
     val carionPromptInput: String = "",
+    val carionAttachedImages: List<String> = emptyList(),
     val carionErrorMessage: String? = null
 )
 
@@ -42,6 +48,7 @@ private data class MainChromeState(
     val isSectionsOpen: Boolean = false,
     val isCarionOpen: Boolean = false,
     val carionPromptInput: String = "",
+    val carionAttachedImages: List<String> = emptyList(),
     val carionErrorMessage: String? = null
 )
 
@@ -53,9 +60,12 @@ private data class MainSessionSnapshot(
     val unreadCount: Int
 )
 
-private data class MainActivitySnapshot(
+private data class MainAgentSnapshot(
     val myActiveIssuesCount: Int,
     val agentBusy: Boolean,
+    val agentAutoMode: Boolean,
+    val agentChats: List<AgentChat>,
+    val activeChatId: String?,
     val aiActions: List<AIAction>
 )
 
@@ -64,6 +74,7 @@ class MainViewModel(
 ) : ViewModel() {
 
     private val chromeState = MutableStateFlow(MainChromeState())
+    private var currentUIContext: AgentUIContext = AgentUIContext(view = "feed")
 
     private val _events = MutableSharedFlow<MainUiEvent>()
     val events: SharedFlow<MainUiEvent> = _events.asSharedFlow()
@@ -84,16 +95,28 @@ class MainViewModel(
         )
     }
 
+    private val agentMetaSnapshot = combine(
+        repository.agentBusyFlow,
+        repository.agentAutoModeFlow,
+        repository.agentChatsFlow,
+        repository.activeChatIdFlow
+    ) { busy, autoMode, chats, activeChatId ->
+        Quad(busy, autoMode, chats, activeChatId)
+    }
+
     private val activitySnapshot = combine(
         repository.issuesFlow,
-        repository.agentBusyFlow,
+        agentMetaSnapshot,
         repository.aiActionsFlow
-    ) { issues, agentBusy, aiActions ->
-        MainActivitySnapshot(
+    ) { issues, meta, aiActions ->
+        MainAgentSnapshot(
             myActiveIssuesCount = issues.count {
                 it.status != IssueStatus.DONE && it.status != IssueStatus.CANCELLED
             },
-            agentBusy = agentBusy,
+            agentBusy = meta.first,
+            agentAutoMode = meta.second,
+            agentChats = meta.third,
+            activeChatId = meta.fourth,
             aiActions = aiActions
         )
     }
@@ -111,11 +134,15 @@ class MainViewModel(
             unreadCount = session.unreadCount,
             myActiveIssuesCount = activity.myActiveIssuesCount,
             agentBusy = activity.agentBusy,
+            agentAutoMode = activity.agentAutoMode,
+            agentChats = activity.agentChats,
+            activeChatId = activity.activeChatId,
             aiActions = activity.aiActions,
             hasPendingAgentAction = activity.aiActions.any { it.status == "preview" },
             isSectionsOpen = chrome.isSectionsOpen,
             isCarionOpen = chrome.isCarionOpen,
             carionPromptInput = chrome.carionPromptInput,
+            carionAttachedImages = chrome.carionAttachedImages,
             carionErrorMessage = chrome.carionErrorMessage
         )
     }.stateIn(
@@ -129,9 +156,36 @@ class MainViewModel(
             repository.isLoggedInFlow.collect { loggedIn ->
                 if (loggedIn) {
                     repository.refreshAll()
+                    repository.startRealtimeSync()
+                } else {
+                    repository.stopRealtimeSync()
                 }
             }
         }
+        viewModelScope.launch {
+            repository.sessionExpiredFlow.collect {
+                chromeState.update { it.copy(isSectionsOpen = false, isCarionOpen = false) }
+                _events.emit(MainUiEvent.NavigateToAuth)
+            }
+        }
+    }
+
+    fun onAppResumed() {
+        viewModelScope.launch {
+            if (uiState.value.isLoggedIn) {
+                repository.startRealtimeSync()
+                repository.flushPendingOps()
+                repository.refreshAll()
+            }
+        }
+    }
+
+    fun onAppPaused() {
+        repository.stopRealtimeSync()
+    }
+
+    fun updateUIContext(view: String, projectId: String? = null, issueId: String? = null) {
+        currentUIContext = AgentUIContext(view = view, projectId = projectId, issueId = issueId)
     }
 
     fun toggleSections() {
@@ -144,6 +198,9 @@ class MainViewModel(
 
     fun openCarion() {
         chromeState.update { it.copy(isSectionsOpen = false, isCarionOpen = true) }
+        viewModelScope.launch {
+            repository.refreshAgentPreferences()
+        }
     }
 
     fun closeCarion() {
@@ -166,11 +223,51 @@ class MainViewModel(
 
     // Carion AI Drawer actions
     fun onCarionPromptChange(value: String) {
-        chromeState.update { it.copy(carionPromptInput = value) }
+        chromeState.update { it.copy(carionPromptInput = value, carionErrorMessage = null) }
+    }
+
+    fun attachCarionImage(dataUrl: String) {
+        chromeState.update { current ->
+            if (current.carionAttachedImages.size >= 3) current
+            else current.copy(carionAttachedImages = current.carionAttachedImages + dataUrl)
+        }
+    }
+
+    fun removeCarionImage(index: Int) {
+        chromeState.update { current ->
+            if (index !in current.carionAttachedImages.indices) current
+            else current.copy(
+                carionAttachedImages = current.carionAttachedImages.toMutableList().apply { removeAt(index) }
+            )
+        }
+    }
+
+    fun toggleCarionAutoMode() {
+        val next = !repository.agentAutoModeFlow.value
+        viewModelScope.launch {
+            repository.setAgentAutoMode(next).onFailure { err ->
+                chromeState.update { it.copy(carionErrorMessage = err.message) }
+            }
+        }
+    }
+
+    fun selectCarionChat(chatId: String) {
+        chromeState.update { it.copy(carionErrorMessage = null) }
+        viewModelScope.launch {
+            repository.selectAgentChat(chatId)
+        }
+    }
+
+    fun deleteCarionChat(chatId: String) {
+        viewModelScope.launch {
+            repository.deleteAgentChat(chatId).onFailure { err ->
+                chromeState.update { it.copy(carionErrorMessage = err.message) }
+            }
+        }
     }
 
     fun startNewCarionChat() {
-        chromeState.update { it.copy(carionErrorMessage = null) }
+        chromeState.update { it.copy(carionErrorMessage = null, carionAttachedImages = emptyList()) }
         viewModelScope.launch {
             repository.startNewAgentChat()
         }
@@ -178,15 +275,21 @@ class MainViewModel(
 
     fun sendCarionPrompt(overridePrompt: String? = null) {
         val text = (overridePrompt ?: chromeState.value.carionPromptInput).trim()
-        if (text.isBlank()) return
+        val images = if (overridePrompt == null) chromeState.value.carionAttachedImages else emptyList()
+        if (text.isBlank() && images.isEmpty()) return
         chromeState.update {
             it.copy(
                 carionPromptInput = if (overridePrompt == null) "" else it.carionPromptInput,
+                carionAttachedImages = if (overridePrompt == null) emptyList() else it.carionAttachedImages,
                 carionErrorMessage = null
             )
         }
         viewModelScope.launch {
-            val result = repository.sendCarionPrompt(text)
+            val result = repository.sendCarionPrompt(
+                prompt = text,
+                imagesData = images,
+                uiContext = currentUIContext
+            )
             result.onFailure { err ->
                 chromeState.update { it.copy(carionErrorMessage = err.message) }
             }
@@ -210,4 +313,21 @@ class MainViewModel(
             }
         }
     }
+
+    fun restoreCarionAction(actionId: String) {
+        viewModelScope.launch {
+            val result = repository.restoreCarionAction(actionId)
+            result.onFailure { err ->
+                chromeState.update { it.copy(carionErrorMessage = err.message) }
+            }
+        }
+    }
+
+    fun rateCarionAction(actionId: String, rating: Int) {
+        viewModelScope.launch {
+            repository.rateCarionAction(actionId, rating)
+        }
+    }
 }
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
