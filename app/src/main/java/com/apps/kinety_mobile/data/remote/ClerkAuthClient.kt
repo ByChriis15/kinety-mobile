@@ -30,6 +30,16 @@ data class ClerkOAuthStart(
     val externalVerificationUrl: String
 )
 
+data class ClerkJwtRefresh(
+    val jwt: String,
+    val sessionId: String,
+    val clientToken: String
+)
+
+class ClerkSessionExpiredException(message: String) : Exception(message)
+
+private class ClerkHttpException(val code: Int, message: String) : Exception(message)
+
 /**
  * Native REST client for Clerk Frontend API (?_is_native=true).
  * Dynamically derives the Clerk Frontend API host from any pk_test_* or pk_live_* publishable key.
@@ -311,11 +321,60 @@ object ClerkAuthClient {
         publishableKey: String,
         sessionId: String,
         clientToken: String
-    ): Result<String> = withContext(Dispatchers.IO) {
+    ): Result<ClerkJwtRefresh> = withContext(Dispatchers.IO) {
         try {
             val base = fapiBaseUrl(publishableKey)
-            val jwt = fetchJwt(base, sessionId, clientToken)
-            Result.success(jwt)
+            try {
+                val resp = postForm("$base/client/sessions/$sessionId/tokens?_is_native=true", "", clientToken)
+                val jwt = resp.json.optString("jwt")
+                val rotatedToken = resp.authHeader.ifBlank { clientToken }
+                if (jwt.isNotBlank()) {
+                    return@withContext Result.success(ClerkJwtRefresh(jwt, sessionId, rotatedToken))
+                }
+            } catch (firstErr: ClerkHttpException) {
+                if (firstErr.code !in listOf(401, 403, 404)) {
+                    return@withContext Result.failure(firstErr)
+                }
+            }
+
+            // Fallback recovery: query /v1/client to pick up any rotated token or active session
+            val clientResp = getJson("$base/client?_is_native=true", clientToken)
+            val rotatedToken = clientResp.authHeader.ifBlank { clientToken }
+            val clientObj = clientResp.json.optJSONObject("response") ?: clientResp.json
+            var activeSessionId = clientObj.optNonNullString("last_active_session_id")
+            if (activeSessionId.isBlank()) {
+                val sessions = clientObj.optJSONArray("sessions")
+                if (sessions != null) {
+                    for (i in 0 until sessions.length()) {
+                        val s = sessions.optJSONObject(i) ?: continue
+                        if (s.optString("status") == "active") {
+                            activeSessionId = s.optNonNullString("id")
+                            break
+                        }
+                    }
+                }
+            }
+
+            if (activeSessionId.isBlank()) {
+                return@withContext Result.failure(
+                    ClerkSessionExpiredException("Tu sesión expiró. Inicia sesión nuevamente.")
+                )
+            }
+
+            val retryResp = postForm("$base/client/sessions/$activeSessionId/tokens?_is_native=true", "", rotatedToken)
+            val jwt = retryResp.json.optString("jwt")
+            val finalToken = retryResp.authHeader.ifBlank { rotatedToken }
+            if (jwt.isBlank()) {
+                Result.failure(ClerkSessionExpiredException("Tu sesión expiró. Inicia sesión nuevamente."))
+            } else {
+                Result.success(ClerkJwtRefresh(jwt, activeSessionId, finalToken))
+            }
+        } catch (e: ClerkHttpException) {
+            if (e.code == 401 || e.code == 403) {
+                Result.failure(ClerkSessionExpiredException(e.message ?: "Tu sesión expiró. Inicia sesión nuevamente."))
+            } else {
+                Result.failure(e)
+            }
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -427,7 +486,7 @@ object ClerkAuthClient {
                 ?.takeIf { it.isNotBlank() }
                 ?: errors?.optJSONObject(0)?.optString("message")
                 ?: "Error de autenticación (HTTP $code)"
-            throw Exception(translateClerkError(msg))
+            throw ClerkHttpException(code, translateClerkError(msg))
         }
         return FapiResponse(json, authHeader)
     }
@@ -458,7 +517,7 @@ object ClerkAuthClient {
                 ?.takeIf { it.isNotBlank() }
                 ?: errors?.optJSONObject(0)?.optString("message")
                 ?: "Error de autenticación (HTTP $code)"
-            throw Exception(translateClerkError(msg))
+            throw ClerkHttpException(code, translateClerkError(msg))
         }
         return FapiResponse(json, authHeader)
     }

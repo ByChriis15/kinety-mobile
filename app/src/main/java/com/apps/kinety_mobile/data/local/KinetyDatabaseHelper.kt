@@ -9,21 +9,33 @@ import com.apps.kinety_mobile.data.model.Issue
 import com.apps.kinety_mobile.data.model.IssuePriority
 import com.apps.kinety_mobile.data.model.IssueStatus
 import com.apps.kinety_mobile.data.model.IssueType
+import com.apps.kinety_mobile.data.model.KinetyNotification
 import com.apps.kinety_mobile.data.model.Project
 import com.apps.kinety_mobile.data.model.ProjectModule
 import com.apps.kinety_mobile.data.model.User
 import java.security.MessageDigest
 
+data class PendingSyncOp(
+    val id: Long,
+    val opType: String,
+    val entityId: String,
+    val payloadJson: String,
+    val createdAt: Long,
+    val retries: Int
+)
+
 class KinetyDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
 
     companion object {
         const val DATABASE_NAME = "kinety_mobile.db"
-        const val DATABASE_VERSION = 1
+        const val DATABASE_VERSION = 3
 
         private const val TABLE_USERS = "users"
         private const val TABLE_PROJECTS = "projects"
         private const val TABLE_MODULES = "modules"
         private const val TABLE_ISSUES = "issues"
+        private const val TABLE_NOTIFICATIONS = "notifications"
+        private const val TABLE_PENDING_OPS = "pending_ops"
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -81,7 +93,20 @@ class KinetyDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABAS
                 status TEXT NOT NULL,
                 priority TEXT NOT NULL,
                 type TEXT NOT NULL,
+                assignee_id TEXT,
                 assignee_name TEXT,
+                creator_name TEXT,
+                ai_generated INTEGER DEFAULT 0,
+                due_date TEXT,
+                reviewed INTEGER DEFAULT 0,
+                review_notes TEXT,
+                goal_id TEXT,
+                goal_name TEXT,
+                parent_id TEXT,
+                parent_code TEXT,
+                subtasks_total INTEGER DEFAULT 0,
+                subtasks_done INTEGER DEFAULT 0,
+                comments_count INTEGER DEFAULT 0,
                 created_at INTEGER,
                 updated_at INTEGER,
                 FOREIGN KEY (project_id) REFERENCES $TABLE_PROJECTS(id) ON DELETE CASCADE,
@@ -90,10 +115,41 @@ class KinetyDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABAS
             """.trimIndent()
         )
 
+        db.execSQL(
+            """
+            CREATE TABLE $TABLE_NOTIFICATIONS (
+                id TEXT PRIMARY KEY,
+                type TEXT NOT NULL,
+                title TEXT NOT NULL,
+                detail TEXT,
+                issue_id TEXT,
+                workspace_id TEXT,
+                read INTEGER DEFAULT 0,
+                archived INTEGER DEFAULT 0,
+                created_at TEXT
+            )
+            """.trimIndent()
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE $TABLE_PENDING_OPS (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                op_type TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                retries INTEGER DEFAULT 0
+            )
+            """.trimIndent()
+        )
+
         populateSeedData(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        db.execSQL("DROP TABLE IF EXISTS $TABLE_PENDING_OPS")
+        db.execSQL("DROP TABLE IF EXISTS $TABLE_NOTIFICATIONS")
         db.execSQL("DROP TABLE IF EXISTS $TABLE_ISSUES")
         db.execSQL("DROP TABLE IF EXISTS $TABLE_MODULES")
         db.execSQL("DROP TABLE IF EXISTS $TABLE_PROJECTS")
@@ -198,27 +254,181 @@ class KinetyDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABAS
         }
     }
 
+    private fun issueToContentValues(iss: Issue, resolvedCode: String = iss.code): ContentValues {
+        return ContentValues().apply {
+            put("id", iss.id)
+            put("project_id", iss.projectId)
+            put("module_id", iss.moduleId)
+            put("code", resolvedCode)
+            put("title", iss.title)
+            put("description", iss.description)
+            put("status", iss.status.rawValue)
+            put("priority", iss.priority.rawValue)
+            put("type", iss.type.rawValue)
+            put("assignee_id", iss.assigneeId)
+            put("assignee_name", iss.assigneeName)
+            put("creator_name", iss.creatorName)
+            put("ai_generated", if (iss.aiGenerated) 1 else 0)
+            put("due_date", iss.dueDate)
+            put("reviewed", if (iss.reviewed) 1 else 0)
+            put("review_notes", iss.reviewNotes)
+            put("goal_id", iss.goalId)
+            put("goal_name", iss.goalName ?: iss.goal?.name)
+            put("parent_id", iss.parentId)
+            put("parent_code", iss.parentCode)
+            put("subtasks_total", iss.subtasksTotal)
+            put("subtasks_done", iss.subtasksDone)
+            put("comments_count", iss.commentsCount)
+            put("created_at", iss.createdAt)
+            put("updated_at", iss.updatedAt)
+        }
+    }
+
+    fun deleteLocalOrphanIssues() {
+        writableDatabase.execSQL(
+            """
+            DELETE FROM $TABLE_ISSUES
+            WHERE id LIKE 'iss-%'
+              AND id NOT IN (SELECT entity_id FROM $TABLE_PENDING_OPS WHERE op_type = 'CREATE_ISSUE')
+            """.trimIndent()
+        )
+    }
+
+    fun replaceIssueId(oldId: String, newIssue: Issue) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete(TABLE_ISSUES, "id = ?", arrayOf(oldId))
+            db.insertWithOnConflict(TABLE_ISSUES, null, issueToContentValues(newIssue), SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    // ==========================================
+    // OFFLINE OUTBOX (PENDING SYNC OPS)
+    // ==========================================
+    fun enqueuePendingOp(opType: String, entityId: String, payloadJson: String): Long {
+        val db = writableDatabase
+        val cv = ContentValues().apply {
+            put("op_type", opType)
+            put("entity_id", entityId)
+            put("payload_json", payloadJson)
+            put("created_at", System.currentTimeMillis())
+            put("retries", 0)
+        }
+        return db.insert(TABLE_PENDING_OPS, null, cv)
+    }
+
+    fun getPendingOps(): List<PendingSyncOp> {
+        val list = mutableListOf<PendingSyncOp>()
+        val cursor = readableDatabase.rawQuery(
+            "SELECT id, op_type, entity_id, payload_json, created_at, retries FROM $TABLE_PENDING_OPS ORDER BY id ASC",
+            null
+        )
+        cursor.use {
+            while (it.moveToNext()) {
+                list.add(
+                    PendingSyncOp(
+                        id = it.getLong(0),
+                        opType = it.getString(1),
+                        entityId = it.getString(2),
+                        payloadJson = it.getString(3),
+                        createdAt = it.getLong(4),
+                        retries = it.getInt(5)
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun getPendingOpsCount(): Int {
+        val cursor = readableDatabase.rawQuery("SELECT COUNT(id) FROM $TABLE_PENDING_OPS", null)
+        return cursor.use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    }
+
+    fun deletePendingOp(id: Long) {
+        writableDatabase.delete(TABLE_PENDING_OPS, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun incrementPendingOpRetries(id: Long) {
+        writableDatabase.execSQL(
+            "UPDATE $TABLE_PENDING_OPS SET retries = retries + 1 WHERE id = ?",
+            arrayOf(id.toString())
+        )
+    }
+
+    fun clearPendingOps() {
+        writableDatabase.delete(TABLE_PENDING_OPS, null, null)
+    }
+
+    // ==========================================
+    // NOTIFICATIONS LOCAL CACHE
+    // ==========================================
+    fun replaceNotifications(list: List<KinetyNotification>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete(TABLE_NOTIFICATIONS, null, null)
+            list.forEach { n ->
+                val cv = ContentValues().apply {
+                    put("id", n.id)
+                    put("type", n.type)
+                    put("title", n.title)
+                    put("detail", n.detail)
+                    put("issue_id", n.issueId)
+                    put("workspace_id", n.workspaceId)
+                    put("read", if (n.read) 1 else 0)
+                    put("archived", if (n.archived) 1 else 0)
+                    put("created_at", n.createdAt)
+                }
+                db.insertWithOnConflict(TABLE_NOTIFICATIONS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun getNotifications(): List<KinetyNotification> {
+        val list = mutableListOf<KinetyNotification>()
+        val cursor = readableDatabase.rawQuery(
+            "SELECT id, type, title, detail, issue_id, workspace_id, read, archived, created_at FROM $TABLE_NOTIFICATIONS ORDER BY created_at DESC",
+            null
+        )
+        cursor.use {
+            while (it.moveToNext()) {
+                list.add(
+                    KinetyNotification(
+                        id = it.getString(0),
+                        type = it.getString(1),
+                        title = it.getString(2),
+                        detail = it.getString(3) ?: "",
+                        issueId = it.getString(4),
+                        workspaceId = it.getString(5),
+                        read = it.getInt(6) == 1,
+                        archived = it.getInt(7) == 1,
+                        createdAt = it.getString(8) ?: ""
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun clearNotifications() {
+        writableDatabase.delete(TABLE_NOTIFICATIONS, null, null)
+    }
+
     fun replaceIssuesForProject(projectId: String, issues: List<Issue>) {
         val db = writableDatabase
         db.beginTransaction()
         try {
             db.delete(TABLE_ISSUES, "project_id = ?", arrayOf(projectId))
             issues.forEach { iss ->
-                val cv = ContentValues().apply {
-                    put("id", iss.id)
-                    put("project_id", iss.projectId)
-                    put("module_id", iss.moduleId)
-                    put("code", iss.code)
-                    put("title", iss.title)
-                    put("description", iss.description)
-                    put("status", iss.status.rawValue)
-                    put("priority", iss.priority.rawValue)
-                    put("type", iss.type.rawValue)
-                    put("assignee_name", iss.assigneeName)
-                    put("created_at", iss.createdAt)
-                    put("updated_at", iss.updatedAt)
-                }
-                db.insertWithOnConflict(TABLE_ISSUES, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                db.insertWithOnConflict(TABLE_ISSUES, null, issueToContentValues(iss), SQLiteDatabase.CONFLICT_REPLACE)
             }
             db.setTransactionSuccessful()
         } finally {
@@ -232,21 +442,7 @@ class KinetyDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABAS
         db.beginTransaction()
         try {
             issues.forEach { iss ->
-                val cv = ContentValues().apply {
-                    put("id", iss.id)
-                    put("project_id", iss.projectId)
-                    put("module_id", iss.moduleId)
-                    put("code", iss.code)
-                    put("title", iss.title)
-                    put("description", iss.description)
-                    put("status", iss.status.rawValue)
-                    put("priority", iss.priority.rawValue)
-                    put("type", iss.type.rawValue)
-                    put("assignee_name", iss.assigneeName)
-                    put("created_at", iss.createdAt)
-                    put("updated_at", iss.updatedAt)
-                }
-                db.insertWithOnConflict(TABLE_ISSUES, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                db.insertWithOnConflict(TABLE_ISSUES, null, issueToContentValues(iss), SQLiteDatabase.CONFLICT_REPLACE)
             }
             db.setTransactionSuccessful()
         } finally {
@@ -684,7 +880,10 @@ class KinetyDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABAS
             SELECT i.id, i.project_id, p.name as project_name, p.key as project_key,
                    i.module_id, m.name as module_name,
                    i.code, i.title, i.description, i.status, i.priority, i.type,
-                   i.assignee_name, i.created_at, i.updated_at
+                   i.assignee_id, i.assignee_name, i.creator_name, i.ai_generated,
+                   i.due_date, i.reviewed, i.review_notes, i.goal_id, i.goal_name,
+                   i.parent_id, i.parent_code, i.subtasks_total, i.subtasks_done,
+                   i.comments_count, i.created_at, i.updated_at
             FROM $TABLE_ISSUES i
             LEFT JOIN $TABLE_PROJECTS p ON i.project_id = p.id
             LEFT JOIN $TABLE_MODULES m ON i.module_id = m.id
@@ -715,7 +914,10 @@ class KinetyDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABAS
             SELECT i.id, i.project_id, p.name as project_name, p.key as project_key,
                    i.module_id, m.name as module_name,
                    i.code, i.title, i.description, i.status, i.priority, i.type,
-                   i.assignee_name, i.created_at, i.updated_at
+                   i.assignee_id, i.assignee_name, i.creator_name, i.ai_generated,
+                   i.due_date, i.reviewed, i.review_notes, i.goal_id, i.goal_name,
+                   i.parent_id, i.parent_code, i.subtasks_total, i.subtasks_done,
+                   i.comments_count, i.created_at, i.updated_at
             FROM $TABLE_ISSUES i
             LEFT JOIN $TABLE_PROJECTS p ON i.project_id = p.id
             LEFT JOIN $TABLE_MODULES m ON i.module_id = m.id
@@ -742,9 +944,22 @@ class KinetyDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABAS
             status = IssueStatus.fromRaw(cursor.getString(9)),
             priority = IssuePriority.fromRaw(cursor.getString(10)),
             type = IssueType.fromRaw(cursor.getString(11)),
-            assigneeName = cursor.getString(12),
-            createdAt = cursor.getLong(13),
-            updatedAt = cursor.getLong(14)
+            assigneeId = cursor.getString(12),
+            assigneeName = cursor.getString(13),
+            creatorName = cursor.getString(14),
+            aiGenerated = cursor.getInt(15) == 1,
+            dueDate = cursor.getString(16),
+            reviewed = cursor.getInt(17) == 1,
+            reviewNotes = cursor.getString(18) ?: "",
+            goalId = cursor.getString(19),
+            goalName = cursor.getString(20),
+            parentId = cursor.getString(21),
+            parentCode = cursor.getString(22),
+            subtasksTotal = cursor.getInt(23),
+            subtasksDone = cursor.getInt(24),
+            commentsCount = cursor.getInt(25),
+            createdAt = cursor.getLong(26),
+            updatedAt = cursor.getLong(27)
         )
     }
 
@@ -765,36 +980,16 @@ class KinetyDatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABAS
     fun insertIssue(issue: Issue): Boolean {
         val db = writableDatabase
         val code = if (issue.code.isBlank()) getNextIssueCode(issue.projectId) else issue.code
-        val values = ContentValues().apply {
-            put("id", issue.id)
-            put("project_id", issue.projectId)
-            put("module_id", issue.moduleId)
-            put("code", code)
-            put("title", issue.title)
-            put("description", issue.description)
-            put("status", issue.status.rawValue)
-            put("priority", issue.priority.rawValue)
-            put("type", issue.type.rawValue)
-            put("assignee_name", issue.assigneeName)
-            put("created_at", issue.createdAt)
-            put("updated_at", System.currentTimeMillis())
-        }
-        return db.insert(TABLE_ISSUES, null, values) != -1L
+        val values = issueToContentValues(issue.copy(updatedAt = System.currentTimeMillis()), resolvedCode = code)
+        return db.insertWithOnConflict(TABLE_ISSUES, null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L
     }
 
     fun updateIssue(issue: Issue): Boolean {
         val db = writableDatabase
-        val values = ContentValues().apply {
-            put("project_id", issue.projectId)
-            put("module_id", issue.moduleId)
-            put("title", issue.title)
-            put("description", issue.description)
-            put("status", issue.status.rawValue)
-            put("priority", issue.priority.rawValue)
-            put("type", issue.type.rawValue)
-            put("assignee_name", issue.assigneeName)
-            put("updated_at", System.currentTimeMillis())
-        }
+        val values = issueToContentValues(issue.copy(updatedAt = System.currentTimeMillis()))
+        values.remove("id")
+        values.remove("created_at")
+        if (issue.code.isBlank()) values.remove("code")
         return db.update(TABLE_ISSUES, values, "id = ?", arrayOf(issue.id)) > 0
     }
 

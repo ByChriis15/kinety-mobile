@@ -2,9 +2,16 @@ package com.apps.kinety_mobile.data.repository
 
 import com.apps.kinety_mobile.data.model.AIAction
 import com.apps.kinety_mobile.data.model.AgentChat
+import com.apps.kinety_mobile.data.model.AgentUIContext
 import com.apps.kinety_mobile.data.model.AuthMode
 import com.apps.kinety_mobile.data.model.Issue
+import com.apps.kinety_mobile.data.model.IssueAttachment
+import com.apps.kinety_mobile.data.model.IssueComment
+import com.apps.kinety_mobile.data.model.IssueGoal
+import com.apps.kinety_mobile.data.model.IssueLabel
+import com.apps.kinety_mobile.data.model.IssuePriority
 import com.apps.kinety_mobile.data.model.IssueStatus
+import com.apps.kinety_mobile.data.model.IssueVersion
 import com.apps.kinety_mobile.data.model.KinetyNotification
 import com.apps.kinety_mobile.data.model.Project
 import com.apps.kinety_mobile.data.model.ProjectModule
@@ -14,6 +21,7 @@ import com.apps.kinety_mobile.data.remote.ClerkAuthOutcome
 import com.apps.kinety_mobile.data.remote.ClerkOAuthStart
 import com.apps.kinety_mobile.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -33,8 +41,12 @@ interface KinetyRepository {
     val activeChatIdFlow: StateFlow<String?>
     val aiActionsFlow: StateFlow<List<AIAction>>
     val agentBusyFlow: StateFlow<Boolean>
+    val agentAutoModeFlow: StateFlow<Boolean>
     val isSyncingFlow: StateFlow<Boolean>
     val isLoadingIssuesFlow: StateFlow<Boolean>
+    val isOnlineFlow: StateFlow<Boolean>
+    val pendingOpsCountFlow: StateFlow<Int>
+    val sessionExpiredFlow: SharedFlow<String>
 
     // Session & preferences streams
     val themeModeFlow: Flow<AppThemeMode>
@@ -79,10 +91,14 @@ interface KinetyRepository {
     suspend fun loginWithPat(patToken: String, rememberMe: Boolean): Result<User>
     suspend fun loginLocal(email: String, pass: String, rememberMe: Boolean): Result<User>
     suspend fun registerLocal(name: String, email: String, pass: String): Result<User>
+    suspend fun validateSessionOnStartup(): Boolean
     suspend fun logout()
 
     // Sync, Workspaces, Projects, Issues, Modules & Members
     suspend fun refreshAll()
+    suspend fun flushPendingOps()
+    fun startRealtimeSync()
+    fun stopRealtimeSync()
     suspend fun switchWorkspace(workspaceId: String)
     suspend fun loadProjectSegmentAsync(
         projectId: String?,
@@ -97,11 +113,38 @@ interface KinetyRepository {
         searchQuery: String? = null
     )
     suspend fun getIssuesForProject(projectId: String): List<Issue>
-    suspend fun getIssueById(id: String): Issue?
-    suspend fun createIssue(issue: Issue): Boolean
-    suspend fun updateIssue(issue: Issue): Boolean
+    suspend fun getIssueById(id: String, forceRemote: Boolean = false): Issue?
+    suspend fun createIssue(issue: Issue): Result<Issue>
+    suspend fun updateIssue(issue: Issue): Result<Issue>
     suspend fun updateIssueStatus(issueId: String, newStatus: IssueStatus): Boolean
+    suspend fun updateIssuePriority(issueId: String, priority: IssuePriority): Result<Issue>
+    suspend fun updateIssueAssignee(issueId: String, assignee: User?): Result<Issue>
+    suspend fun updateIssueDueDate(issueId: String, dueDate: String?): Result<Issue>
+    suspend fun updateIssueReview(issueId: String, reviewed: Boolean, reviewNotes: String): Result<Issue>
     suspend fun deleteIssue(id: String): Boolean
+
+    // Issue rich relations: Goals, Labels, Subtasks, Dependencies, Comments, Attachments, Versions
+    suspend fun getGoalsForProject(projectId: String): List<IssueGoal>
+    suspend fun getLabelsForProject(projectId: String): List<IssueLabel>
+    suspend fun createProjectLabel(projectId: String, name: String, color: String): Result<IssueLabel>
+    suspend fun setIssueLabels(issueId: String, labelIds: List<String>): Result<Issue>
+    suspend fun createSubtask(parentIssueId: String, title: String): Result<Issue>
+    suspend fun setIssueParent(issueId: String, parentId: String?): Result<Issue>
+    suspend fun addIssueDependency(issueId: String, otherIssueId: String, relation: String): Result<Issue>
+    suspend fun removeIssueDependency(issueId: String, otherIssueId: String): Result<Issue>
+    suspend fun getIssueComments(issueId: String): List<IssueComment>
+    suspend fun createIssueComment(issueId: String, body: String): Result<IssueComment>
+    suspend fun deleteIssueComment(commentId: String): Result<Unit>
+    suspend fun toggleIssueCommentReaction(issueId: String, commentId: String, emoji: String): Result<Unit>
+    suspend fun uploadIssueAttachment(
+        issueId: String,
+        filename: String,
+        contentType: String,
+        bytes: ByteArray
+    ): Result<IssueAttachment>
+    suspend fun deleteAttachment(attachmentId: String): Result<Unit>
+    suspend fun getIssueVersions(issueId: String): List<IssueVersion>
+    suspend fun restoreIssueVersion(issueId: String, versionId: String): Result<Issue>
 
     suspend fun getProjectById(id: String): Project?
     suspend fun createProject(project: Project): Boolean
@@ -125,10 +168,19 @@ interface KinetyRepository {
     suspend fun archiveNotification(id: String, archived: Boolean)
 
     // Carion AI Agent
+    suspend fun refreshAgentPreferences()
+    suspend fun setAgentAutoMode(enabled: Boolean): Result<Boolean>
     suspend fun refreshAgentChats(workspaceId: String? = null)
     suspend fun selectAgentChat(chatId: String)
+    suspend fun deleteAgentChat(chatId: String): Result<Unit>
     suspend fun startNewAgentChat()
-    suspend fun sendCarionPrompt(prompt: String): Result<AIAction>
+    suspend fun sendCarionPrompt(
+        prompt: String,
+        imagesData: List<String> = emptyList(),
+        uiContext: AgentUIContext? = null
+    ): Result<AIAction>
     suspend fun confirmCarionAction(actionId: String): Result<AIAction>
     suspend fun cancelCarionAction(actionId: String): Result<AIAction>
+    suspend fun restoreCarionAction(actionId: String): Result<AIAction>
+    suspend fun rateCarionAction(actionId: String, rating: Int): Result<Unit>
 }

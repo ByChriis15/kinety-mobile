@@ -1,12 +1,21 @@
 package com.apps.kinety_mobile.data.repository
 
 import com.apps.kinety_mobile.data.local.KinetyDatabaseHelper
+import com.apps.kinety_mobile.data.local.PendingSyncOp
 import com.apps.kinety_mobile.data.local.UserSessionManager
 import com.apps.kinety_mobile.data.model.AIAction
 import com.apps.kinety_mobile.data.model.AgentChat
+import com.apps.kinety_mobile.data.model.AgentUIContext
 import com.apps.kinety_mobile.data.model.AuthMode
 import com.apps.kinety_mobile.data.model.Issue
+import com.apps.kinety_mobile.data.model.IssueAttachment
+import com.apps.kinety_mobile.data.model.IssueComment
+import com.apps.kinety_mobile.data.model.IssueGoal
+import com.apps.kinety_mobile.data.model.IssueLabel
+import com.apps.kinety_mobile.data.model.IssuePriority
 import com.apps.kinety_mobile.data.model.IssueStatus
+import com.apps.kinety_mobile.data.model.IssueType
+import com.apps.kinety_mobile.data.model.IssueVersion
 import com.apps.kinety_mobile.data.model.KinetyNotification
 import com.apps.kinety_mobile.data.model.Project
 import com.apps.kinety_mobile.data.model.ProjectModule
@@ -15,30 +24,54 @@ import com.apps.kinety_mobile.data.model.Workspace
 import com.apps.kinety_mobile.data.remote.ClerkAuthClient
 import com.apps.kinety_mobile.data.remote.ClerkAuthOutcome
 import com.apps.kinety_mobile.data.remote.ClerkOAuthStart
+import com.apps.kinety_mobile.data.remote.ClerkSessionExpiredException
 import com.apps.kinety_mobile.data.remote.KinetyApiClient
+import com.apps.kinety_mobile.data.remote.KinetyHttpException
+import com.apps.kinety_mobile.data.remote.NetworkConnectivityMonitor
 import com.apps.kinety_mobile.ui.theme.AppThemeMode
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Default implementation of [KinetyRepository].
- * Coordinates local SQLite cache, DataStore session preferences, and remote REST/Clerk APIs,
- * delegating all I/O work explicitly to [ioDispatcher] (Dispatchers.IO).
+ * Coordinates local SQLite cache + offline outbox, DataStore session preferences,
+ * SSE real-time stream, and remote REST/Clerk APIs.
  */
 class DefaultKinetyRepository(
     private val dbHelper: KinetyDatabaseHelper,
     private val sessionManager: UserSessionManager,
+    private val connectivityMonitor: NetworkConnectivityMonitor,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : KinetyRepository {
+
+    private val repoScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val syncMutex = Mutex()
+    private var realtimeJob: Job? = null
 
     private val _issuesFlow = MutableStateFlow<List<Issue>>(emptyList())
     override val issuesFlow: StateFlow<List<Issue>> = _issuesFlow.asStateFlow()
@@ -70,11 +103,55 @@ class DefaultKinetyRepository(
     private val _agentBusyFlow = MutableStateFlow(false)
     override val agentBusyFlow: StateFlow<Boolean> = _agentBusyFlow.asStateFlow()
 
+    private val _agentAutoModeFlow = MutableStateFlow(false)
+    override val agentAutoModeFlow: StateFlow<Boolean> = _agentAutoModeFlow.asStateFlow()
+
     private val _isSyncingFlow = MutableStateFlow(false)
     override val isSyncingFlow: StateFlow<Boolean> = _isSyncingFlow.asStateFlow()
 
     private val _isLoadingIssuesFlow = MutableStateFlow(false)
     override val isLoadingIssuesFlow: StateFlow<Boolean> = _isLoadingIssuesFlow.asStateFlow()
+
+    override val isOnlineFlow: StateFlow<Boolean> = connectivityMonitor.isOnlineFlow
+
+    private val _pendingOpsCountFlow = MutableStateFlow(0)
+    override val pendingOpsCountFlow: StateFlow<Int> = _pendingOpsCountFlow.asStateFlow()
+
+    private val _sessionExpiredFlow = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    override val sessionExpiredFlow: SharedFlow<String> = _sessionExpiredFlow.asSharedFlow()
+
+    private val tokenMutex = Mutex()
+    private val handlingExpiry = AtomicBoolean(false)
+
+    init {
+        repoScope.launch {
+            _pendingOpsCountFlow.value = dbHelper.getPendingOpsCount()
+            val cachedNotifs = dbHelper.getNotifications()
+            if (cachedNotifs.isNotEmpty()) {
+                _notificationsFlow.value = cachedNotifs
+                _unreadCountFlow.value = cachedNotifs.count { !it.read && !it.archived }
+            }
+        }
+        // Automatically flush pending offline queue and sync when connectivity returns
+        repoScope.launch {
+            connectivityMonitor.isOnlineFlow
+                .drop(1)
+                .collect { online ->
+                    if (online && sessionManager.isLoggedInFlow.first() && isRemoteMode()) {
+                        flushPendingOps()
+                        refreshAll()
+                    }
+                }
+        }
+    }
+
+    private fun isNetworkError(err: Throwable?): Boolean {
+        return err is IOException || err?.cause is IOException || !connectivityMonitor.isOnlineNow()
+    }
+
+    private fun refreshPendingCount() {
+        _pendingOpsCountFlow.value = dbHelper.getPendingOpsCount()
+    }
 
     // Session & preferences streams exposed through SSOT
     override val themeModeFlow: Flow<AppThemeMode> = sessionManager.themeModeFlow
@@ -115,26 +192,159 @@ class DefaultKinetyRepository(
         return mode != AuthMode.LOCAL && sessionManager.isServerConfigured
     }
 
-    private suspend fun getActiveBearerToken(): String? {
+    private suspend fun getActiveBearerToken(forceRefresh: Boolean = false): String? = tokenMutex.withLock {
         val mode = sessionManager.authModeFlow.first()
-        return when (mode) {
+        when (mode) {
             AuthMode.LOCAL -> null
             AuthMode.PAT -> sessionManager.apiTokenFlow.first().takeIf { it.isNotBlank() }
             AuthMode.CLERK -> {
-                val now = System.currentTimeMillis()
-                if (!cachedClerkJwt.isNullOrBlank() && (now - cachedClerkJwtTimeMs) < 40_000L) {
-                    return cachedClerkJwt
+                val backupPat = sessionManager.apiTokenFlow.first().takeIf { it.startsWith("kin_") }
+                // Prefer non-expiring device PAT when available so mobile sessions never expire
+                if (!forceRefresh && !backupPat.isNullOrBlank()) {
+                    return@withLock backupPat
                 }
+
+                val now = System.currentTimeMillis()
+                if (!forceRefresh && !cachedClerkJwt.isNullOrBlank() && (now - cachedClerkJwtTimeMs) < 30_000L) {
+                    return@withLock cachedClerkJwt
+                }
+
                 val sessionId = sessionManager.clerkSessionIdFlow.first()
                 val clientToken = sessionManager.clerkClientTokenFlow.first()
-                if (clerkPublishableKey.isBlank() || sessionId.isBlank() || clientToken.isBlank()) return null
-                val refreshed = ClerkAuthClient.refreshSessionJwt(clerkPublishableKey, sessionId, clientToken)
-                refreshed.getOrNull()?.also {
-                    cachedClerkJwt = it
-                    cachedClerkJwtTimeMs = System.currentTimeMillis()
+                if (clerkPublishableKey.isNotBlank() && sessionId.isNotBlank() && clientToken.isNotBlank()) {
+                    val refreshedResult = ClerkAuthClient.refreshSessionJwt(clerkPublishableKey, sessionId, clientToken)
+                    val refreshed = refreshedResult.getOrNull()
+                    if (refreshed != null) {
+                        cachedClerkJwt = refreshed.jwt
+                        cachedClerkJwtTimeMs = System.currentTimeMillis()
+                        // Persist rotated client token and active session ID so Clerk never drifts
+                        if (refreshed.clientToken != clientToken || refreshed.sessionId != sessionId) {
+                            sessionManager.saveClerkSession(refreshed.sessionId, refreshed.clientToken)
+                        }
+                        // If we didn't have a long-lived mobile PAT yet, mint one silently
+                        if (backupPat.isNullOrBlank()) {
+                            KinetyApiClient.createPersonalAccessToken(baseUrl, refreshed.jwt, "Kinety Mobile")
+                                .getOrNull()
+                                ?.let { sessionManager.savePatToken(it) }
+                        }
+                        return@withLock refreshed.jwt
+                    }
+
+                    // If Clerk explicitly expired/revoked the session
+                    val err = refreshedResult.exceptionOrNull()
+                    if (err is ClerkSessionExpiredException) {
+                        // Fall back to backup PAT if we have one; otherwise expire cleanly
+                        if (!backupPat.isNullOrBlank()) {
+                            return@withLock backupPat
+                        }
+                        triggerSessionExpired("Tu sesión expiró. Inicia sesión nuevamente.")
+                        return@withLock null
+                    }
                 }
+
+                // Network error or missing Clerk creds: fall back to backup PAT if present
+                if (!backupPat.isNullOrBlank()) {
+                    return@withLock backupPat
+                }
+                if (sessionId.isBlank() || clientToken.isBlank()) {
+                    triggerSessionExpired("Tu sesión se dañó. Inicia sesión nuevamente.")
+                }
+                null
             }
         }
+    }
+
+    private suspend fun <T> executeAuthenticated(block: suspend (token: String) -> Result<T>): Result<T> {
+        val firstToken = getActiveBearerToken(forceRefresh = false)
+            ?: return Result.failure(Exception("Sesión expirada. Inicia sesión nuevamente."))
+        val firstResult = block(firstToken)
+        val firstErr = firstResult.exceptionOrNull()
+        if (firstErr is KinetyHttpException && firstErr.code == 401) {
+            // Invalidate cached JWT / backup PAT and try one forced refresh
+            cachedClerkJwt = null
+            cachedClerkJwtTimeMs = 0L
+            val retryToken = getActiveBearerToken(forceRefresh = true)
+            if (retryToken != null && retryToken != firstToken) {
+                val retryResult = block(retryToken)
+                val retryErr = retryResult.exceptionOrNull()
+                if (retryErr is KinetyHttpException && retryErr.code == 401) {
+                    triggerSessionExpired("Tu sesión expiró. Inicia sesión nuevamente.")
+                }
+                return retryResult
+            }
+            triggerSessionExpired("Tu sesión expiró. Inicia sesión nuevamente.")
+        }
+        return firstResult
+    }
+
+    private suspend fun triggerSessionExpired(reason: String) {
+        if (!handlingExpiry.compareAndSet(false, true)) return
+        try {
+            clearLocalSessionOnly()
+            _sessionExpiredFlow.tryEmit(reason)
+        } finally {
+            handlingExpiry.set(false)
+        }
+    }
+
+    private suspend fun clearLocalSessionOnly() {
+        stopRealtimeSync()
+        cachedClerkJwt = null
+        cachedClerkJwtTimeMs = 0L
+        projectLastFetchedMs.clear()
+        projectMembersCache.clear()
+        dbHelper.clearWorkspaceData()
+        dbHelper.clearNotifications()
+        dbHelper.clearPendingOps()
+        _pendingOpsCountFlow.value = 0
+        _projectsFlow.value = emptyList()
+        _issuesFlow.value = emptyList()
+        _workspacesFlow.value = emptyList()
+        _activeWorkspaceFlow.value = null
+        _notificationsFlow.value = emptyList()
+        _unreadCountFlow.value = 0
+        _agentChatsFlow.value = emptyList()
+        _aiActionsFlow.value = emptyList()
+        _activeChatIdFlow.value = null
+        sessionManager.clearSession()
+    }
+
+    override suspend fun validateSessionOnStartup(): Boolean = withContext(ioDispatcher) {
+        val isLoggedIn = sessionManager.isLoggedInFlow.first()
+        val rememberMe = sessionManager.rememberMeFlow.first()
+        if (!isLoggedIn || !rememberMe) return@withContext false
+
+        val mode = sessionManager.authModeFlow.first()
+        if (mode == AuthMode.LOCAL) return@withContext true
+        if (!sessionManager.isServerConfigured) return@withContext false
+
+        val token = getActiveBearerToken(forceRefresh = false)
+        if (token.isNullOrBlank()) {
+            // If Clerk session was explicitly expired/damaged, clearLocalSessionOnly already ran
+            return@withContext sessionManager.isLoggedInFlow.first()
+        }
+
+        val meResult = KinetyApiClient.getMe(baseUrl, token)
+        val err = meResult.exceptionOrNull()
+        if (err is KinetyHttpException && err.code == 401) {
+            // Try once with forced refresh (in case backup PAT was revoked on web)
+            cachedClerkJwt = null
+            cachedClerkJwtTimeMs = 0L
+            val freshToken = getActiveBearerToken(forceRefresh = true)
+            if (!freshToken.isNullOrBlank() && freshToken != token) {
+                val retryMe = KinetyApiClient.getMe(baseUrl, freshToken)
+                if (retryMe.isSuccess) return@withContext true
+                val retryErr = retryMe.exceptionOrNull()
+                if (retryErr is KinetyHttpException && retryErr.code == 401) {
+                    clearLocalSessionOnly()
+                    return@withContext false
+                }
+                return@withContext true // Network hiccup, allow offline cache
+            }
+            clearLocalSessionOnly()
+            return@withContext false
+        }
+        true
     }
 
     // ==========================================
@@ -252,6 +462,10 @@ class DefaultKinetyRepository(
         val meResult = KinetyApiClient.getMe(baseUrl, complete.jwt)
         return meResult.fold(
             onSuccess = { user ->
+                // Silently mint a long-lived device PAT so mobile sessions never expire
+                KinetyApiClient.createPersonalAccessToken(baseUrl, complete.jwt, "Kinety Mobile")
+                    .getOrNull()
+                    ?.let { sessionManager.savePatToken(it) }
                 sessionManager.saveSession(user.id, user.name, user.email, rememberMe, AuthMode.CLERK)
                 Result.success(user)
             },
@@ -334,15 +548,199 @@ class DefaultKinetyRepository(
     }
 
     // ==========================================
+    // REALTIME SSE & OFFLINE OUTBOX FLUSH
+    // ==========================================
+    override fun startRealtimeSync() {
+        if (realtimeJob?.isActive == true) return
+        realtimeJob = repoScope.launch {
+            var backoffMs = 3_000L
+            while (isActive) {
+                if (!sessionManager.isLoggedInFlow.first() || !isRemoteMode() || !connectivityMonitor.isOnlineNow()) {
+                    delay(5_000L)
+                    continue
+                }
+                val token = getActiveBearerToken(forceRefresh = false)
+                if (token.isNullOrBlank()) {
+                    delay(5_000L)
+                    continue
+                }
+                val res = KinetyApiClient.streamNotifications(baseUrl, token) { _, _ ->
+                    // Server pushed a live event: refresh notifications and active issues
+                    backoffMs = 3_000L
+                    refreshNotifications()
+                    val selectedProj = currentProjectFilter
+                    if (!selectedProj.isNullOrBlank()) {
+                        loadProjectSegmentAsync(selectedProj, currentStatusFilter, currentSearchQuery, forceRefresh = true)
+                    } else {
+                        loadProjectSegmentAsync(null, currentStatusFilter, currentSearchQuery, forceRefresh = true)
+                    }
+                }
+                val err = res.exceptionOrNull()
+                if (err is KinetyHttpException && err.code == 401) {
+                    cachedClerkJwt = null
+                    cachedClerkJwtTimeMs = 0L
+                }
+                delay(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+            }
+        }
+    }
+
+    override fun stopRealtimeSync() {
+        realtimeJob?.cancel()
+        realtimeJob = null
+    }
+
+    override suspend fun flushPendingOps() = withContext(ioDispatcher) {
+        if (!isRemoteMode() || !connectivityMonitor.isOnlineNow()) return@withContext
+        syncMutex.withLock {
+            val ops = dbHelper.getPendingOps()
+            if (ops.isEmpty()) {
+                refreshPendingCount()
+                return@withLock
+            }
+            for (op in ops) {
+                if (!connectivityMonitor.isOnlineNow()) break
+                val res = replayPendingOp(op)
+                if (res.isSuccess) {
+                    dbHelper.deletePendingOp(op.id)
+                } else {
+                    val err = res.exceptionOrNull()
+                    if (isNetworkError(err)) {
+                        // Still offline or flaky network: keep op for next attempt
+                        break
+                    } else if ((err is KinetyHttpException && err.code in listOf(400, 404, 409)) || op.retries >= 5) {
+                        // Permanent error or max retries reached: drop op so it doesn't block queue
+                        dbHelper.deletePendingOp(op.id)
+                    } else {
+                        dbHelper.incrementPendingOpRetries(op.id)
+                    }
+                }
+            }
+            refreshPendingCount()
+        }
+    }
+
+    private suspend fun replayPendingOp(op: PendingSyncOp): Result<Unit> {
+        val json = runCatching { JSONObject(op.payloadJson) }.getOrElse { JSONObject() }
+        return when (op.opType) {
+            "CREATE_ISSUE" -> {
+                val issue = Issue(
+                    id = op.entityId,
+                    projectId = json.optString("project_id"),
+                    projectName = json.optString("project_name", ""),
+                    projectKey = json.optString("project_key", ""),
+                    moduleId = json.optString("module_id").takeIf { it.isNotBlank() },
+                    code = "",
+                    title = json.optString("title"),
+                    description = json.optString("description", ""),
+                    status = IssueStatus.fromRaw(json.optString("status", "todo")),
+                    priority = IssuePriority.fromRaw(json.optString("priority", "medium")),
+                    type = IssueType.fromRaw(json.optString("type", "issue")),
+                    assigneeId = json.optString("assignee_id").takeIf { it.isNotBlank() },
+                    dueDate = json.optString("due_date").takeIf { it.isNotBlank() },
+                    goalId = json.optString("goal_id").takeIf { it.isNotBlank() }
+                )
+                executeAuthenticated { token ->
+                    KinetyApiClient.createIssue(baseUrl, token, issue)
+                }.map { remoteCreated ->
+                    val enriched = remoteCreated.copy(
+                        projectName = remoteCreated.projectName.ifBlank { issue.projectName },
+                        projectKey = remoteCreated.projectKey.ifBlank { issue.projectKey }
+                    )
+                    dbHelper.replaceIssueId(op.entityId, enriched)
+                    val labelIdsArr = json.optJSONArray("label_ids")
+                    if (labelIdsArr != null && labelIdsArr.length() > 0) {
+                        val ids = (0 until labelIdsArr.length()).map { labelIdsArr.optString(it) }.filter { it.isNotBlank() }
+                        if (ids.isNotEmpty()) {
+                            executeAuthenticated { token -> KinetyApiClient.setIssueLabels(baseUrl, token, enriched.id, ids) }
+                        }
+                    }
+                }
+            }
+            "PATCH_ISSUE" -> executeAuthenticated { token ->
+                KinetyApiClient.patchIssueFields(baseUrl, token, op.entityId, json)
+            }.map { updated -> dbHelper.insertIssue(updated) }
+            "DELETE_ISSUE" -> executeAuthenticated { token ->
+                KinetyApiClient.deleteIssue(baseUrl, token, op.entityId)
+            }
+            "CREATE_PROJECT" -> {
+                val wsId = json.optString("workspace_id").takeIf { it.isNotBlank() }
+                val project = Project(
+                    id = op.entityId,
+                    name = json.optString("name"),
+                    key = json.optString("key"),
+                    description = json.optString("description", ""),
+                    color = json.optString("color", "#A33C59"),
+                    icon = json.optString("icon", "folder")
+                )
+                executeAuthenticated { token ->
+                    KinetyApiClient.createProject(baseUrl, token, wsId, project)
+                }.map { Unit }
+            }
+            "UPDATE_PROJECT" -> {
+                val project = Project(
+                    id = op.entityId,
+                    name = json.optString("name"),
+                    key = json.optString("key"),
+                    description = json.optString("description", ""),
+                    color = json.optString("color", "#A33C59"),
+                    icon = json.optString("icon", "folder")
+                )
+                executeAuthenticated { token ->
+                    KinetyApiClient.updateProject(baseUrl, token, project)
+                }.map { Unit }
+            }
+            "DELETE_PROJECT" -> executeAuthenticated { token ->
+                KinetyApiClient.deleteProject(baseUrl, token, op.entityId)
+            }
+            "CREATE_MODULE" -> {
+                val mod = ProjectModule(
+                    id = op.entityId,
+                    projectId = json.optString("project_id"),
+                    name = json.optString("name"),
+                    description = json.optString("description", ""),
+                    color = json.optString("color", "#A33C59")
+                )
+                executeAuthenticated { token ->
+                    KinetyApiClient.createProjectModule(baseUrl, token, mod)
+                }.map { Unit }
+            }
+            "DELETE_MODULE" -> executeAuthenticated { token ->
+                KinetyApiClient.deleteProjectModule(baseUrl, token, json.optString("project_id"), op.entityId)
+            }
+            "NOTIF_READ" -> executeAuthenticated { token ->
+                KinetyApiClient.markNotificationRead(baseUrl, token, op.entityId)
+            }
+            "NOTIF_READ_ALL" -> executeAuthenticated { token ->
+                KinetyApiClient.markAllNotificationsRead(baseUrl, token)
+            }
+            "NOTIF_ARCHIVE" -> executeAuthenticated { token ->
+                KinetyApiClient.archiveNotification(baseUrl, token, op.entityId, json.optBoolean("archived", true))
+            }
+            else -> Result.success(Unit)
+        }
+    }
+
+    // ==========================================
     // SYNC, WORKSPACES, PROJECTS, ISSUES
     // ==========================================
     override suspend fun refreshAll() = withContext(ioDispatcher) {
         _isSyncingFlow.value = true
         try {
             if (isRemoteMode()) {
+                // First flush any queued offline mutations before pulling remote state
+                flushPendingOps()
+                val wsResult = executeAuthenticated { token ->
+                    KinetyApiClient.listWorkspaces(baseUrl, token)
+                }
+                if (wsResult.isFailure) {
+                    val err = wsResult.exceptionOrNull()
+                    if (err is KinetyHttpException && err.code == 401) return@withContext
+                }
                 val token = getActiveBearerToken()
                 if (!token.isNullOrBlank()) {
-                    val workspaces = KinetyApiClient.listWorkspaces(baseUrl, token).getOrDefault(emptyList())
+                    val workspaces = wsResult.getOrDefault(emptyList())
                     _workspacesFlow.value = workspaces
                     val savedWsId = sessionManager.activeWorkspaceIdFlow.first()
                     val activeWs = workspaces.firstOrNull { it.id == savedWsId } ?: workspaces.firstOrNull()
@@ -366,6 +764,7 @@ class DefaultKinetyRepository(
                             val notifsDeferred = async { refreshNotifications() }
 
                             val personalIssues = myIssuesDeferred.await()
+                            dbHelper.deleteLocalOrphanIssues()
                             dbHelper.upsertIssues(personalIssues)
                             notifsDeferred.await()
                         }
@@ -489,10 +888,8 @@ class DefaultKinetyRepository(
             if (!token.isNullOrBlank()) {
                 val remote = KinetyApiClient.listProjectIssues(baseUrl, token, projectId).getOrNull()
                 if (remote != null) {
-                    remote.forEach { iss ->
-                        if (dbHelper.getIssueById(iss.id) == null) dbHelper.insertIssue(iss)
-                        else dbHelper.updateIssue(iss)
-                    }
+                    dbHelper.replaceIssuesForProject(projectId, remote)
+                    projectLastFetchedMs[projectId] = System.currentTimeMillis()
                     refreshProjects()
                     return@withContext dbHelper.getIssues(null, projectId, null)
                 }
@@ -501,51 +898,152 @@ class DefaultKinetyRepository(
         dbHelper.getIssues(null, projectId, null)
     }
 
-    override suspend fun getIssueById(id: String): Issue? = withContext(ioDispatcher) {
+    override suspend fun getIssueById(id: String, forceRemote: Boolean): Issue? = withContext(ioDispatcher) {
+        if (isRemoteMode()) {
+            val token = getActiveBearerToken()
+            if (!token.isNullOrBlank()) {
+                val remote = KinetyApiClient.getIssue(baseUrl, token, id).getOrNull()
+                if (remote != null) {
+                    val proj = dbHelper.getProjectById(remote.projectId)
+                    val enriched = remote.copy(
+                        projectName = remote.projectName.ifBlank { proj?.name ?: "" },
+                        projectKey = remote.projectKey.ifBlank { proj?.key ?: "" }
+                    )
+                    dbHelper.insertIssue(enriched)
+                    return@withContext enriched
+                }
+            }
+        }
         dbHelper.getIssueById(id)
     }
 
-    override suspend fun createIssue(issue: Issue): Boolean = withContext(ioDispatcher) {
-        val toSave = if (isRemoteMode()) {
-            val token = getActiveBearerToken()
-            if (!token.isNullOrBlank()) {
-                KinetyApiClient.createIssue(baseUrl, token, issue).getOrDefault(issue)
-            } else issue
-        } else issue
-
-        val success = dbHelper.insertIssue(toSave)
-        if (success) {
-            refreshProjects()
-            refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+    override suspend fun createIssue(issue: Issue): Result<Issue> = withContext(ioDispatcher) {
+        if (isRemoteMode()) {
+            val createdResult = executeAuthenticated { token ->
+                KinetyApiClient.createIssue(baseUrl, token, issue)
+            }
+            return@withContext createdResult.fold(
+                onSuccess = { remoteCreated ->
+                    var finalIssue = remoteCreated.copy(
+                        projectName = remoteCreated.projectName.ifBlank { issue.projectName },
+                        projectKey = remoteCreated.projectKey.ifBlank { issue.projectKey }
+                    )
+                    if (issue.labels.isNotEmpty()) {
+                        val token = getActiveBearerToken()
+                        if (!token.isNullOrBlank()) {
+                            val withLabels = KinetyApiClient.setIssueLabels(
+                                baseUrl,
+                                token,
+                                finalIssue.id,
+                                issue.labels.map { it.id }
+                            ).getOrNull()
+                            if (withLabels != null) {
+                                finalIssue = withLabels.copy(
+                                    projectName = finalIssue.projectName,
+                                    projectKey = finalIssue.projectKey
+                                )
+                            }
+                        }
+                    }
+                    dbHelper.insertIssue(finalIssue)
+                    refreshProjects()
+                    refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+                    Result.success(finalIssue)
+                },
+                onFailure = { err ->
+                    if (isNetworkError(err)) {
+                        // Offline outbox: save locally and enqueue CREATE_ISSUE (temp ID will be replaced on flush)
+                        val payload = JSONObject().apply {
+                            put("project_id", issue.projectId)
+                            put("project_name", issue.projectName)
+                            put("project_key", issue.projectKey)
+                            if (!issue.moduleId.isNullOrBlank()) put("module_id", issue.moduleId)
+                            put("title", issue.title)
+                            put("description", issue.description)
+                            put("status", issue.status.rawValue)
+                            put("priority", issue.priority.rawValue)
+                            put("type", issue.type.rawValue)
+                            if (!issue.assigneeId.isNullOrBlank()) put("assignee_id", issue.assigneeId)
+                            if (!issue.dueDate.isNullOrBlank()) put("due_date", issue.dueDate)
+                            if (!issue.goalId.isNullOrBlank()) put("goal_id", issue.goalId)
+                            if (issue.labels.isNotEmpty()) put("label_ids", JSONArray(issue.labels.map { it.id }))
+                        }
+                        dbHelper.insertIssue(issue)
+                        dbHelper.enqueuePendingOp("CREATE_ISSUE", issue.id, payload.toString())
+                        refreshPendingCount()
+                        refreshProjects()
+                        refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+                        Result.success(issue)
+                    } else {
+                        Result.failure(err)
+                    }
+                }
+            )
+        } else {
+            val success = dbHelper.insertIssue(issue)
+            if (success) {
+                refreshProjects()
+                refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+                Result.success(issue)
+            } else {
+                Result.failure(Exception("No se pudo guardar el issue localmente"))
+            }
         }
-        success
     }
 
-    override suspend fun updateIssue(issue: Issue): Boolean = withContext(ioDispatcher) {
-        val toSave = if (isRemoteMode()) {
-            val token = getActiveBearerToken()
-            if (!token.isNullOrBlank()) {
-                KinetyApiClient.updateIssue(baseUrl, token, issue).getOrNull()?.let { remote ->
-                    remote.copy(
+    override suspend fun updateIssue(issue: Issue): Result<Issue> = withContext(ioDispatcher) {
+        if (isRemoteMode()) {
+            val updatedResult = executeAuthenticated { token ->
+                KinetyApiClient.updateIssue(baseUrl, token, issue)
+            }
+            return@withContext updatedResult.fold(
+                onSuccess = { remote ->
+                    var finalIssue = remote.copy(
                         projectName = remote.projectName.ifBlank { issue.projectName },
                         projectKey = remote.projectKey.ifBlank { issue.projectKey }
                     )
-                } ?: issue
-            } else issue
-        } else issue
-        val success = dbHelper.updateIssue(toSave)
-        if (success) {
-            refreshProjects()
-            refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+                    val token = getActiveBearerToken()
+                    if (!token.isNullOrBlank()) {
+                        val withLabels = KinetyApiClient.setIssueLabels(
+                            baseUrl,
+                            token,
+                            finalIssue.id,
+                            issue.labels.map { it.id }
+                        ).getOrNull()
+                        if (withLabels != null) {
+                            finalIssue = withLabels.copy(
+                                projectName = finalIssue.projectName,
+                                projectKey = finalIssue.projectKey
+                            )
+                        }
+                    }
+                    dbHelper.insertIssue(finalIssue)
+                    refreshProjects()
+                    refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+                    Result.success(finalIssue)
+                },
+                onFailure = { Result.failure(it) }
+            )
+        } else {
+            val success = dbHelper.updateIssue(issue)
+            if (success) {
+                refreshProjects()
+                refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+                Result.success(issue)
+            } else {
+                Result.failure(Exception("No se pudo actualizar el issue"))
+            }
         }
-        success
     }
 
     override suspend fun updateIssueStatus(issueId: String, newStatus: IssueStatus): Boolean = withContext(ioDispatcher) {
         if (isRemoteMode()) {
-            val token = getActiveBearerToken()
-            if (!token.isNullOrBlank()) {
+            val res = executeAuthenticated { token ->
                 KinetyApiClient.updateIssueStatus(baseUrl, token, issueId, newStatus)
+            }
+            if (res.isFailure && isNetworkError(res.exceptionOrNull())) {
+                dbHelper.enqueuePendingOp("PATCH_ISSUE", issueId, JSONObject().put("status", newStatus.rawValue).toString())
+                refreshPendingCount()
             }
         }
         val success = dbHelper.updateIssueStatus(issueId, newStatus)
@@ -556,11 +1054,107 @@ class DefaultKinetyRepository(
         success
     }
 
-    override suspend fun deleteIssue(id: String): Boolean = withContext(ioDispatcher) {
+    override suspend fun updateIssuePriority(issueId: String, priority: IssuePriority): Result<Issue> = withContext(ioDispatcher) {
+        val local = dbHelper.getIssueById(issueId)
         if (isRemoteMode()) {
             val token = getActiveBearerToken()
-            if (!token.isNullOrBlank()) {
+                ?: return@withContext Result.failure(Exception("Sesión expirada"))
+            val res = KinetyApiClient.patchIssueFields(baseUrl, token, issueId, JSONObject().put("priority", priority.rawValue))
+            return@withContext res.onSuccess { updated ->
+                dbHelper.insertIssue(updated)
+                refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+            }
+        }
+        if (local != null) {
+            val updated = local.copy(priority = priority)
+            dbHelper.updateIssue(updated)
+            refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+            Result.success(updated)
+        } else Result.failure(Exception("Issue no encontrada"))
+    }
+
+    override suspend fun updateIssueAssignee(issueId: String, assignee: User?): Result<Issue> = withContext(ioDispatcher) {
+        val local = dbHelper.getIssueById(issueId)
+        if (isRemoteMode()) {
+            val payload = JSONObject().apply {
+                if (assignee != null && assignee.id.isNotBlank()) {
+                    put("assignee_id", assignee.id)
+                } else {
+                    put("assignee_id", JSONObject.NULL)
+                }
+            }
+            val res = executeAuthenticated { token ->
+                KinetyApiClient.patchIssueFields(baseUrl, token, issueId, payload)
+            }
+            return@withContext res.onSuccess { updated ->
+                dbHelper.insertIssue(updated)
+                refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+            }
+        }
+        if (local != null) {
+            val updated = local.copy(
+                assigneeId = assignee?.id,
+                assigneeName = assignee?.name,
+                assigneeEmail = assignee?.email
+            )
+            dbHelper.updateIssue(updated)
+            refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+            Result.success(updated)
+        } else Result.failure(Exception("Issue no encontrada"))
+    }
+
+    override suspend fun updateIssueDueDate(issueId: String, dueDate: String?): Result<Issue> = withContext(ioDispatcher) {
+        val local = dbHelper.getIssueById(issueId)
+        if (isRemoteMode()) {
+            val token = getActiveBearerToken()
+                ?: return@withContext Result.failure(Exception("Sesión expirada"))
+            val payload = JSONObject().apply {
+                if (!dueDate.isNullOrBlank()) put("due_date", dueDate) else put("due_date", JSONObject.NULL)
+            }
+            val res = KinetyApiClient.patchIssueFields(baseUrl, token, issueId, payload)
+            return@withContext res.onSuccess { updated ->
+                dbHelper.insertIssue(updated)
+                refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+            }
+        }
+        if (local != null) {
+            val updated = local.copy(dueDate = dueDate)
+            dbHelper.updateIssue(updated)
+            refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+            Result.success(updated)
+        } else Result.failure(Exception("Issue no encontrada"))
+    }
+
+    override suspend fun updateIssueReview(issueId: String, reviewed: Boolean, reviewNotes: String): Result<Issue> = withContext(ioDispatcher) {
+        val local = dbHelper.getIssueById(issueId)
+        if (isRemoteMode()) {
+            val token = getActiveBearerToken()
+                ?: return@withContext Result.failure(Exception("Sesión expirada"))
+            val payload = JSONObject()
+                .put("reviewed", reviewed)
+                .put("review_notes", reviewNotes)
+            val res = KinetyApiClient.patchIssueFields(baseUrl, token, issueId, payload)
+            return@withContext res.onSuccess { updated ->
+                dbHelper.insertIssue(updated)
+                refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+            }
+        }
+        if (local != null) {
+            val updated = local.copy(reviewed = reviewed, reviewNotes = reviewNotes)
+            dbHelper.updateIssue(updated)
+            refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+            Result.success(updated)
+        } else Result.failure(Exception("Issue no encontrada"))
+    }
+
+    override suspend fun deleteIssue(id: String): Boolean = withContext(ioDispatcher) {
+        if (isRemoteMode()) {
+            val res = executeAuthenticated { token ->
                 KinetyApiClient.deleteIssue(baseUrl, token, id)
+            }
+            if (res.isFailure && isNetworkError(res.exceptionOrNull())) {
+                dbHelper.enqueuePendingOp("DELETE_ISSUE", id, "{}")
+                refreshPendingCount()
             }
         }
         val success = dbHelper.deleteIssue(id)
@@ -571,17 +1165,143 @@ class DefaultKinetyRepository(
         success
     }
 
+    // ==========================================
+    // ISSUE RICH RELATIONS
+    // ==========================================
+    override suspend fun getGoalsForProject(projectId: String): List<IssueGoal> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext emptyList()
+        val token = getActiveBearerToken() ?: return@withContext emptyList()
+        KinetyApiClient.listProjectGoals(baseUrl, token, projectId).getOrDefault(emptyList())
+    }
+
+    override suspend fun getLabelsForProject(projectId: String): List<IssueLabel> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext emptyList()
+        val token = getActiveBearerToken() ?: return@withContext emptyList()
+        KinetyApiClient.listProjectLabels(baseUrl, token, projectId).getOrDefault(emptyList())
+    }
+
+    override suspend fun createProjectLabel(projectId: String, name: String, color: String): Result<IssueLabel> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext Result.failure(Exception("Disponible con cuenta Kinety Cloud"))
+        val token = getActiveBearerToken() ?: return@withContext Result.failure(Exception("Sesión expirada"))
+        KinetyApiClient.createProjectLabel(baseUrl, token, projectId, name, color)
+    }
+
+    override suspend fun setIssueLabels(issueId: String, labelIds: List<String>): Result<Issue> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext Result.failure(Exception("Disponible con cuenta Kinety Cloud"))
+        val token = getActiveBearerToken() ?: return@withContext Result.failure(Exception("Sesión expirada"))
+        KinetyApiClient.setIssueLabels(baseUrl, token, issueId, labelIds).onSuccess {
+            dbHelper.insertIssue(it)
+        }
+    }
+
+    override suspend fun createSubtask(parentIssueId: String, title: String): Result<Issue> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext Result.failure(Exception("Disponible con cuenta Kinety Cloud"))
+        val token = getActiveBearerToken() ?: return@withContext Result.failure(Exception("Sesión expirada"))
+        KinetyApiClient.createSubtask(baseUrl, token, parentIssueId, title).onSuccess { created ->
+            dbHelper.insertIssue(created)
+            refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+        }
+    }
+
+    override suspend fun setIssueParent(issueId: String, parentId: String?): Result<Issue> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext Result.failure(Exception("Disponible con cuenta Kinety Cloud"))
+        val token = getActiveBearerToken() ?: return@withContext Result.failure(Exception("Sesión expirada"))
+        KinetyApiClient.setIssueParent(baseUrl, token, issueId, parentId).onSuccess {
+            dbHelper.insertIssue(it)
+        }
+    }
+
+    override suspend fun addIssueDependency(issueId: String, otherIssueId: String, relation: String): Result<Issue> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext Result.failure(Exception("Disponible con cuenta Kinety Cloud"))
+        val token = getActiveBearerToken() ?: return@withContext Result.failure(Exception("Sesión expirada"))
+        KinetyApiClient.addIssueDependency(baseUrl, token, issueId, otherIssueId, relation)
+    }
+
+    override suspend fun removeIssueDependency(issueId: String, otherIssueId: String): Result<Issue> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext Result.failure(Exception("Disponible con cuenta Kinety Cloud"))
+        val token = getActiveBearerToken() ?: return@withContext Result.failure(Exception("Sesión expirada"))
+        KinetyApiClient.removeIssueDependency(baseUrl, token, issueId, otherIssueId)
+    }
+
+    override suspend fun getIssueComments(issueId: String): List<IssueComment> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext emptyList()
+        val token = getActiveBearerToken() ?: return@withContext emptyList()
+        KinetyApiClient.listIssueComments(baseUrl, token, issueId).getOrDefault(emptyList())
+    }
+
+    override suspend fun createIssueComment(issueId: String, body: String): Result<IssueComment> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext Result.failure(Exception("Disponible con cuenta Kinety Cloud"))
+        val token = getActiveBearerToken() ?: return@withContext Result.failure(Exception("Sesión expirada"))
+        KinetyApiClient.createIssueComment(baseUrl, token, issueId, body)
+    }
+
+    override suspend fun deleteIssueComment(commentId: String): Result<Unit> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext Result.failure(Exception("Disponible con cuenta Kinety Cloud"))
+        val token = getActiveBearerToken() ?: return@withContext Result.failure(Exception("Sesión expirada"))
+        KinetyApiClient.deleteIssueComment(baseUrl, token, commentId)
+    }
+
+    override suspend fun toggleIssueCommentReaction(issueId: String, commentId: String, emoji: String): Result<Unit> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext Result.failure(Exception("Disponible con cuenta Kinety Cloud"))
+        val token = getActiveBearerToken() ?: return@withContext Result.failure(Exception("Sesión expirada"))
+        KinetyApiClient.toggleIssueCommentReaction(baseUrl, token, issueId, commentId, emoji)
+    }
+
+    override suspend fun uploadIssueAttachment(
+        issueId: String,
+        filename: String,
+        contentType: String,
+        bytes: ByteArray
+    ): Result<IssueAttachment> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext Result.failure(Exception("Disponible con cuenta Kinety Cloud"))
+        val token = getActiveBearerToken() ?: return@withContext Result.failure(Exception("Sesión expirada"))
+        KinetyApiClient.uploadIssueAttachment(baseUrl, token, issueId, filename, contentType, bytes)
+    }
+
+    override suspend fun deleteAttachment(attachmentId: String): Result<Unit> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext Result.failure(Exception("Disponible con cuenta Kinety Cloud"))
+        val token = getActiveBearerToken() ?: return@withContext Result.failure(Exception("Sesión expirada"))
+        KinetyApiClient.deleteAttachment(baseUrl, token, attachmentId)
+    }
+
+    override suspend fun getIssueVersions(issueId: String): List<IssueVersion> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext emptyList()
+        val token = getActiveBearerToken() ?: return@withContext emptyList()
+        KinetyApiClient.listIssueVersions(baseUrl, token, issueId).getOrDefault(emptyList())
+    }
+
+    override suspend fun restoreIssueVersion(issueId: String, versionId: String): Result<Issue> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext Result.failure(Exception("Disponible con cuenta Kinety Cloud"))
+        val token = getActiveBearerToken() ?: return@withContext Result.failure(Exception("Sesión expirada"))
+        KinetyApiClient.restoreIssueVersion(baseUrl, token, issueId, versionId).onSuccess {
+            dbHelper.insertIssue(it)
+            refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+        }
+    }
+
     override suspend fun getProjectById(id: String): Project? = withContext(ioDispatcher) {
         dbHelper.getProjectById(id)
     }
 
     override suspend fun createProject(project: Project): Boolean = withContext(ioDispatcher) {
+        val wsId = _activeWorkspaceFlow.value?.id
         val toSave = if (isRemoteMode()) {
-            val token = getActiveBearerToken()
-            val wsId = _activeWorkspaceFlow.value?.id
-            if (!token.isNullOrBlank()) {
-                KinetyApiClient.createProject(baseUrl, token, wsId, project).getOrDefault(project)
-            } else project
+            val res = executeAuthenticated { token -> KinetyApiClient.createProject(baseUrl, token, wsId, project) }
+            res.getOrElse { err ->
+                if (isNetworkError(err)) {
+                    val payload = JSONObject().apply {
+                        if (!wsId.isNullOrBlank()) put("workspace_id", wsId)
+                        put("name", project.name)
+                        put("key", project.key)
+                        put("description", project.description)
+                        put("color", project.color)
+                        put("icon", project.icon)
+                    }
+                    dbHelper.enqueuePendingOp("CREATE_PROJECT", project.id, payload.toString())
+                    refreshPendingCount()
+                }
+                project
+            }
         } else project
 
         val success = dbHelper.insertProject(toSave)
@@ -591,10 +1311,21 @@ class DefaultKinetyRepository(
 
     override suspend fun updateProject(project: Project): Boolean = withContext(ioDispatcher) {
         val toSave = if (isRemoteMode()) {
-            val token = getActiveBearerToken()
-            if (!token.isNullOrBlank()) {
-                KinetyApiClient.updateProject(baseUrl, token, project).getOrDefault(project)
-            } else project
+            val res = executeAuthenticated { token -> KinetyApiClient.updateProject(baseUrl, token, project) }
+            res.getOrElse { err ->
+                if (isNetworkError(err)) {
+                    val payload = JSONObject().apply {
+                        put("name", project.name)
+                        put("key", project.key)
+                        put("description", project.description)
+                        put("color", project.color)
+                        put("icon", project.icon)
+                    }
+                    dbHelper.enqueuePendingOp("UPDATE_PROJECT", project.id, payload.toString())
+                    refreshPendingCount()
+                }
+                project
+            }
         } else project
         val success = dbHelper.updateProject(toSave)
         if (success) refreshProjects()
@@ -603,9 +1334,10 @@ class DefaultKinetyRepository(
 
     override suspend fun deleteProject(id: String): Boolean = withContext(ioDispatcher) {
         if (isRemoteMode()) {
-            val token = getActiveBearerToken()
-            if (!token.isNullOrBlank()) {
-                KinetyApiClient.deleteProject(baseUrl, token, id)
+            val res = executeAuthenticated { token -> KinetyApiClient.deleteProject(baseUrl, token, id) }
+            if (res.isFailure && isNetworkError(res.exceptionOrNull())) {
+                dbHelper.enqueuePendingOp("DELETE_PROJECT", id, "{}")
+                refreshPendingCount()
             }
         }
         val success = dbHelper.deleteProject(id)
@@ -615,19 +1347,46 @@ class DefaultKinetyRepository(
 
     override suspend fun getMembersForProject(projectId: String, forceRefresh: Boolean): List<User> = withContext(ioDispatcher) {
         if (!forceRefresh) {
-            projectMembersCache[projectId]?.let { return@withContext it }
+            projectMembersCache[projectId]?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
         }
+        val merged = linkedMapOf<String, User>()
+
+        // Always include the currently logged-in user first so self-assignment always works
+        val meId = sessionManager.userIdFlow.first()
+        val meName = sessionManager.userNameFlow.first()
+        val meEmail = sessionManager.userEmailFlow.first()
+        if (meId.isNotBlank()) {
+            val displayName = meName.ifBlank { meEmail.ifBlank { "Yo" } }
+            merged[meId] = User(
+                id = meId,
+                name = displayName,
+                email = meEmail,
+                initials = displayName.split(" ").take(2)
+                    .mapNotNull { it.firstOrNull()?.uppercase() }
+                    .joinToString("").ifEmpty { "U" },
+                color = "#A33C59"
+            )
+        }
+
         if (isRemoteMode()) {
             val token = getActiveBearerToken()
             if (!token.isNullOrBlank()) {
-                val remote = KinetyApiClient.listProjectMembers(baseUrl, token, projectId).getOrNull()
-                if (remote != null) {
-                    projectMembersCache[projectId] = remote
-                    return@withContext remote
+                val projMembers = KinetyApiClient.listProjectMembers(baseUrl, token, projectId).getOrDefault(emptyList())
+                projMembers.forEach { merged[it.id] = it }
+
+                val wsId = _activeWorkspaceFlow.value?.id
+                if (!wsId.isNullOrBlank()) {
+                    val wsMembers = KinetyApiClient.listWorkspaceMembers(baseUrl, token, wsId).getOrDefault(emptyList())
+                    wsMembers.forEach { if (it.id !in merged) merged[it.id] = it }
                 }
             }
         }
-        emptyList()
+
+        val result = merged.values.toList()
+        if (result.isNotEmpty()) {
+            projectMembersCache[projectId] = result
+        }
+        result
     }
 
     override suspend fun getModulesForProject(projectId: String): List<ProjectModule> = withContext(ioDispatcher) {
@@ -699,51 +1458,99 @@ class DefaultKinetyRepository(
             _unreadCountFlow.value = 0
             return@withContext
         }
-        val token = getActiveBearerToken() ?: return@withContext
-        val list = KinetyApiClient.listNotifications(baseUrl, token).getOrDefault(emptyList())
-        _notificationsFlow.value = list
-        _unreadCountFlow.value = list.count { !it.read && !it.archived }
+        val res = executeAuthenticated { token ->
+            KinetyApiClient.listNotifications(baseUrl, token)
+        }
+        val list = res.getOrNull()
+        if (list != null) {
+            dbHelper.replaceNotifications(list)
+            _notificationsFlow.value = list
+            _unreadCountFlow.value = list.count { !it.read && !it.archived }
+        } else {
+            val cached = dbHelper.getNotifications()
+            _notificationsFlow.value = cached
+            _unreadCountFlow.value = cached.count { !it.read && !it.archived }
+        }
     }
 
     override suspend fun markNotificationRead(id: String) = withContext(ioDispatcher) {
-        _notificationsFlow.value = _notificationsFlow.value.map {
-            if (it.id == id) it.copy(read = true) else it
-        }
-        _unreadCountFlow.value = _notificationsFlow.value.count { !it.read && !it.archived }
+        val updated = _notificationsFlow.value.map { if (it.id == id) it.copy(read = true) else it }
+        _notificationsFlow.value = updated
+        _unreadCountFlow.value = updated.count { !it.read && !it.archived }
+        dbHelper.replaceNotifications(updated)
         if (isRemoteMode()) {
-            val token = getActiveBearerToken() ?: return@withContext
-            KinetyApiClient.markNotificationRead(baseUrl, token, id)
+            val res = executeAuthenticated { token -> KinetyApiClient.markNotificationRead(baseUrl, token, id) }
+            if (res.isFailure && isNetworkError(res.exceptionOrNull())) {
+                dbHelper.enqueuePendingOp("NOTIF_READ", id, "{}")
+                refreshPendingCount()
+            }
         }
     }
 
     override suspend fun markAllNotificationsRead() = withContext(ioDispatcher) {
-        _notificationsFlow.value = _notificationsFlow.value.map { it.copy(read = true) }
+        val updated = _notificationsFlow.value.map { it.copy(read = true) }
+        _notificationsFlow.value = updated
         _unreadCountFlow.value = 0
+        dbHelper.replaceNotifications(updated)
         if (isRemoteMode()) {
-            val token = getActiveBearerToken() ?: return@withContext
-            KinetyApiClient.markAllNotificationsRead(baseUrl, token)
+            val res = executeAuthenticated { token -> KinetyApiClient.markAllNotificationsRead(baseUrl, token) }
+            if (res.isFailure && isNetworkError(res.exceptionOrNull())) {
+                dbHelper.enqueuePendingOp("NOTIF_READ_ALL", "all", "{}")
+                refreshPendingCount()
+            }
         }
     }
 
     override suspend fun archiveNotification(id: String, archived: Boolean) = withContext(ioDispatcher) {
-        _notificationsFlow.value = _notificationsFlow.value.map {
-            if (it.id == id) it.copy(archived = archived) else it
-        }
-        _unreadCountFlow.value = _notificationsFlow.value.count { !it.read && !it.archived }
+        val updated = _notificationsFlow.value.map { if (it.id == id) it.copy(archived = archived) else it }
+        _notificationsFlow.value = updated
+        _unreadCountFlow.value = updated.count { !it.read && !it.archived }
+        dbHelper.replaceNotifications(updated)
         if (isRemoteMode()) {
-            val token = getActiveBearerToken() ?: return@withContext
-            KinetyApiClient.archiveNotification(baseUrl, token, id, archived)
+            val res = executeAuthenticated { token -> KinetyApiClient.archiveNotification(baseUrl, token, id, archived) }
+            if (res.isFailure && isNetworkError(res.exceptionOrNull())) {
+                dbHelper.enqueuePendingOp("NOTIF_ARCHIVE", id, JSONObject().put("archived", archived).toString())
+                refreshPendingCount()
+            }
         }
     }
 
     // ==========================================
     // CARION AI AGENT
     // ==========================================
+    override suspend fun refreshAgentPreferences() = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext
+        executeAuthenticated { token ->
+            KinetyApiClient.getAgentAutoMode(baseUrl, token)
+        }.onSuccess { enabled ->
+            _agentAutoModeFlow.value = enabled
+        }
+    }
+
+    override suspend fun setAgentAutoMode(enabled: Boolean): Result<Boolean> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) {
+            return@withContext Result.failure(Exception("Requiere iniciar sesión en Kinety Cloud."))
+        }
+        val prev = _agentAutoModeFlow.value
+        _agentAutoModeFlow.value = enabled
+        val result = executeAuthenticated { token ->
+            KinetyApiClient.setAgentAutoMode(baseUrl, token, enabled)
+        }
+        result.onSuccess { confirmed ->
+            _agentAutoModeFlow.value = confirmed
+        }.onFailure {
+            _agentAutoModeFlow.value = prev
+        }
+        result
+    }
+
     override suspend fun refreshAgentChats(workspaceId: String?) = withContext(ioDispatcher) {
         val targetWsId = workspaceId ?: _activeWorkspaceFlow.value?.id
         if (!isRemoteMode() || targetWsId.isNullOrBlank()) return@withContext
-        val token = getActiveBearerToken() ?: return@withContext
-        val chats = KinetyApiClient.listAgentChats(baseUrl, token, targetWsId).getOrDefault(emptyList())
+        refreshAgentPreferences()
+        val chats = executeAuthenticated { token ->
+            KinetyApiClient.listAgentChats(baseUrl, token, targetWsId)
+        }.getOrDefault(emptyList())
         _agentChatsFlow.value = chats
         if (_activeChatIdFlow.value == null && chats.isNotEmpty()) {
             selectAgentChat(chats.first().id)
@@ -753,9 +1560,31 @@ class DefaultKinetyRepository(
     override suspend fun selectAgentChat(chatId: String) = withContext(ioDispatcher) {
         _activeChatIdFlow.value = chatId
         if (!isRemoteMode()) return@withContext
-        val token = getActiveBearerToken() ?: return@withContext
-        val actions = KinetyApiClient.listChatActions(baseUrl, token, chatId).getOrDefault(emptyList())
+        val actions = executeAuthenticated { token ->
+            KinetyApiClient.listChatActions(baseUrl, token, chatId)
+        }.getOrDefault(emptyList())
         _aiActionsFlow.value = actions
+    }
+
+    override suspend fun deleteAgentChat(chatId: String): Result<Unit> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext Result.failure(Exception("Requiere Kinety Cloud"))
+        val res = executeAuthenticated { token ->
+            KinetyApiClient.deleteAgentChat(baseUrl, token, chatId)
+        }
+        res.onSuccess {
+            val remaining = _agentChatsFlow.value.filterNot { it.id == chatId }
+            _agentChatsFlow.value = remaining
+            if (_activeChatIdFlow.value == chatId) {
+                val next = remaining.firstOrNull()
+                if (next != null) {
+                    selectAgentChat(next.id)
+                } else {
+                    _activeChatIdFlow.value = null
+                    _aiActionsFlow.value = emptyList()
+                }
+            }
+        }
+        res
     }
 
     override suspend fun startNewAgentChat() = withContext(ioDispatcher) {
@@ -763,14 +1592,16 @@ class DefaultKinetyRepository(
         _aiActionsFlow.value = emptyList()
     }
 
-    override suspend fun sendCarionPrompt(prompt: String): Result<AIAction> = withContext(ioDispatcher) {
+    override suspend fun sendCarionPrompt(
+        prompt: String,
+        imagesData: List<String>,
+        uiContext: AgentUIContext?
+    ): Result<AIAction> = withContext(ioDispatcher) {
         if (!isRemoteMode()) {
             return@withContext Result.failure(
                 Exception("Carion AI requiere iniciar sesión con tu cuenta de Kinety (Clerk o PAT).")
             )
         }
-        val token = getActiveBearerToken()
-            ?: return@withContext Result.failure(Exception("Sesión expirada. Vuelve a iniciar sesión."))
         val wsId = _activeWorkspaceFlow.value?.id
             ?: return@withContext Result.failure(Exception("No hay un workspace activo seleccionado."))
 
@@ -778,14 +1609,19 @@ class DefaultKinetyRepository(
         try {
             var chatId = _activeChatIdFlow.value
             if (chatId.isNullOrBlank()) {
-                val created = KinetyApiClient.createAgentChat(baseUrl, token, wsId, prompt.take(40)).getOrNull()
+                val titleSeed = prompt.ifBlank { "Análisis de imagen" }.take(40)
+                val created = executeAuthenticated { token ->
+                    KinetyApiClient.createAgentChat(baseUrl, token, wsId, titleSeed)
+                }.getOrNull()
                 if (created != null) {
                     chatId = created.id
                     _activeChatIdFlow.value = chatId
                     _agentChatsFlow.value = listOf(created) + _agentChatsFlow.value
                 }
             }
-            val result = KinetyApiClient.agentPreview(baseUrl, token, wsId, chatId, prompt)
+            val result = executeAuthenticated { token ->
+                KinetyApiClient.agentPreview(baseUrl, token, wsId, chatId, prompt, imagesData, uiContext)
+            }
             result.onSuccess { action ->
                 _aiActionsFlow.value = _aiActionsFlow.value + action
                 if (action.status == "confirmed") {
@@ -799,11 +1635,11 @@ class DefaultKinetyRepository(
     }
 
     override suspend fun confirmCarionAction(actionId: String): Result<AIAction> = withContext(ioDispatcher) {
-        val token = getActiveBearerToken()
-            ?: return@withContext Result.failure(Exception("Sesión expirada"))
         _agentBusyFlow.value = true
         try {
-            val result = KinetyApiClient.agentConfirm(baseUrl, token, actionId)
+            val result = executeAuthenticated { token ->
+                KinetyApiClient.agentConfirm(baseUrl, token, actionId)
+            }
             result.onSuccess { updated ->
                 _aiActionsFlow.value = _aiActionsFlow.value.map { if (it.id == actionId) updated else it }
                 refreshAll()
@@ -815,12 +1651,37 @@ class DefaultKinetyRepository(
     }
 
     override suspend fun cancelCarionAction(actionId: String): Result<AIAction> = withContext(ioDispatcher) {
-        val token = getActiveBearerToken()
-            ?: return@withContext Result.failure(Exception("Sesión expirada"))
-        val result = KinetyApiClient.agentCancel(baseUrl, token, actionId)
+        val result = executeAuthenticated { token ->
+            KinetyApiClient.agentCancel(baseUrl, token, actionId)
+        }
         result.onSuccess { updated ->
             _aiActionsFlow.value = _aiActionsFlow.value.map { if (it.id == actionId) updated else it }
         }
         result
+    }
+
+    override suspend fun restoreCarionAction(actionId: String): Result<AIAction> = withContext(ioDispatcher) {
+        _agentBusyFlow.value = true
+        try {
+            val result = executeAuthenticated { token ->
+                KinetyApiClient.agentRestore(baseUrl, token, actionId)
+            }
+            result.onSuccess { updated ->
+                _aiActionsFlow.value = _aiActionsFlow.value.map { if (it.id == actionId) updated else it }
+                refreshAll()
+            }
+            result
+        } finally {
+            _agentBusyFlow.value = false
+        }
+    }
+
+    override suspend fun rateCarionAction(actionId: String, rating: Int): Result<Unit> = withContext(ioDispatcher) {
+        _aiActionsFlow.value = _aiActionsFlow.value.map {
+            if (it.id == actionId) it.copy(userRating = rating) else it
+        }
+        executeAuthenticated { token ->
+            KinetyApiClient.rateAgentAction(baseUrl, token, actionId, rating)
+        }
     }
 }

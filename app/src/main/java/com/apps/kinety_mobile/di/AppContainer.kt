@@ -3,6 +3,7 @@ package com.apps.kinety_mobile.di
 import android.content.Context
 import com.apps.kinety_mobile.data.local.KinetyDatabaseHelper
 import com.apps.kinety_mobile.data.local.UserSessionManager
+import com.apps.kinety_mobile.data.remote.NetworkConnectivityMonitor
 import com.apps.kinety_mobile.data.repository.DefaultKinetyRepository
 import com.apps.kinety_mobile.data.repository.KinetyRepository
 import kotlinx.coroutines.Dispatchers
@@ -26,10 +27,15 @@ class DefaultAppContainer(context: Context) : AppContainer {
         UserSessionManager(appContext)
     }
 
+    private val connectivityMonitor: NetworkConnectivityMonitor by lazy {
+        NetworkConnectivityMonitor(appContext)
+    }
+
     override val kinetyRepository: KinetyRepository by lazy {
         DefaultKinetyRepository(
             dbHelper = databaseHelper,
             sessionManager = sessionManager,
+            connectivityMonitor = connectivityMonitor,
             ioDispatcher = Dispatchers.IO
         )
     }

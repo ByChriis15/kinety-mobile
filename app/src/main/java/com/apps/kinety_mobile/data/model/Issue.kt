@@ -51,6 +51,80 @@ enum class IssueType(val rawValue: String, val displayName: String) {
     }
 }
 
+data class IssueGoal(
+    val id: String,
+    val projectId: String = "",
+    val name: String,
+    val description: String = "",
+    val status: String = "in_progress",
+    val color: String = "#A33C59",
+    val targetDate: String? = null,
+    val progressPercent: Int = 0
+)
+
+data class IssueLabel(
+    val id: String,
+    val projectId: String = "",
+    val name: String,
+    val color: String = "#A33C59"
+)
+
+data class IssueRef(
+    val id: String,
+    val code: String,
+    val title: String,
+    val status: IssueStatus = IssueStatus.TODO
+)
+
+data class IssueAttachment(
+    val id: String,
+    val issueId: String,
+    val filename: String,
+    val contentType: String,
+    val sizeBytes: Long = 0L,
+    val url: String = "",
+    val createdAt: String = ""
+)
+
+data class IssueEvent(
+    val id: String,
+    val issueId: String = "",
+    val actorName: String = "Sistema",
+    val actorInitials: String = "K",
+    val actorColor: String = "#A33C59",
+    val text: String,
+    val ai: Boolean = false,
+    val createdAt: String = ""
+)
+
+data class IssueVersion(
+    val id: String,
+    val issueId: String,
+    val title: String,
+    val description: String = "",
+    val createdAt: String = "",
+    val updatedAt: String = ""
+)
+
+data class IssueReactionGroup(
+    val emoji: String,
+    val count: Int,
+    val me: Boolean = false
+)
+
+data class IssueComment(
+    val id: String,
+    val issueId: String,
+    val parentId: String? = null,
+    val authorId: String = "",
+    val authorName: String = "Usuario",
+    val authorInitials: String = "U",
+    val authorColor: String = "#A33C59",
+    val body: String,
+    val createdAt: String = "",
+    val reactionGroups: List<IssueReactionGroup> = emptyList()
+)
+
 data class Issue(
     val id: String,
     val projectId: String,
@@ -58,6 +132,7 @@ data class Issue(
     val projectKey: String = "",
     val moduleId: String? = null,
     val moduleName: String? = null,
+    val modules: List<ProjectModule> = emptyList(),
     val code: String, // e.g. "KIN-101"
     val title: String,
     val description: String = "",
@@ -67,6 +142,25 @@ data class Issue(
     val assigneeId: String? = null,
     val assigneeName: String? = null,
     val assigneeEmail: String? = null,
+    val creatorName: String? = null,
+    val aiGenerated: Boolean = false,
+    val dueDate: String? = null, // YYYY-MM-DD
+    val reviewed: Boolean = false,
+    val reviewedAt: String? = null,
+    val reviewNotes: String = "",
+    val goalId: String? = null,
+    val goalName: String? = null,
+    val goal: IssueGoal? = null,
+    val parentId: String? = null,
+    val parentCode: String? = null,
+    val subtasksTotal: Int = 0,
+    val subtasksDone: Int = 0,
+    val commentsCount: Int = 0,
+    val labels: List<IssueLabel> = emptyList(),
+    val blocks: List<IssueRef> = emptyList(),
+    val blockedBy: List<IssueRef> = emptyList(),
+    val attachments: List<IssueAttachment> = emptyList(),
+    val activity: List<IssueEvent> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

@@ -33,11 +33,10 @@ class SplashViewModel(
 
     private fun resolveSession() {
         viewModelScope.launch {
-            delay(1_150L)
-            val isLoggedIn = repository.isLoggedInFlow.first()
-            val rememberMe = repository.rememberMeFlow.first()
+            delay(850L)
+            val validSession = repository.validateSessionOnStartup()
             _uiState.value = SplashUiState(
-                destination = if (isLoggedIn && rememberMe) {
+                destination = if (validSession) {
                     SplashDestination.FEED
                 } else {
                     SplashDestination.AUTH
