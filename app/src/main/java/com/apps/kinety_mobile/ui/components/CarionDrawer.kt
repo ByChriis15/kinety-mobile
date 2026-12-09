@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.apps.kinety_mobile.data.model.AIAction
 import com.apps.kinety_mobile.data.model.AgentChat
+import com.apps.kinety_mobile.ui.components.markdown.CarionMarkdownText
 import com.apps.kinety_mobile.ui.theme.StatusBusyAmber
 import com.apps.kinety_mobile.ui.theme.StatusOnlineEmerald
 
@@ -803,13 +804,15 @@ private fun CarionActionItem(
                     }
                 }
 
-                // Main message
-                Text(
-                    text = action.message,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 13.5.sp,
-                    lineHeight = 19.sp
-                )
+                // Main message (Markdown rendered)
+                if (action.message.isNotBlank()) {
+                    CarionMarkdownText(
+                        markdown = action.message,
+                        textColor = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.5.sp
+                    )
+                }
 
                 // Auto mode transparency note
                 if (action.autoNote.isNotBlank()) {
