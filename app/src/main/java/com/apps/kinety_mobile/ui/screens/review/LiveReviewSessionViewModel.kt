@@ -2,6 +2,7 @@ package com.apps.kinety_mobile.ui.screens.review
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -94,13 +95,14 @@ class LiveReviewSessionViewModel(
         { sdp, targetHostId ->
             viewModelScope.launch {
                 val payload = JSONObject().put("type", "answer").put("sdp", sdp).toString()
-                repository.sendReviewSessionSignal(
+                val res = repository.sendReviewSessionSignal(
                     sessionId = activeSessionId,
                     type = "answer",
                     senderId = localPeerId,
                     targetId = targetHostId,
                     payloadJson = payload
                 )
+                Log.i("RemoteReview", "send answer -> ok=${res.isSuccess} err=${res.exceptionOrNull()?.message}")
             }
         },
         { candidate, sdpMid, sdpMLineIndex, targetHostId ->
@@ -110,13 +112,16 @@ class LiveReviewSessionViewModel(
                     if (sdpMid != null) put("sdpMid", sdpMid)
                     put("sdpMLineIndex", sdpMLineIndex)
                 }.toString()
-                repository.sendReviewSessionSignal(
+                val res = repository.sendReviewSessionSignal(
                     sessionId = activeSessionId,
                     type = "ice",
                     senderId = localPeerId,
                     targetId = targetHostId,
                     payloadJson = payload
                 )
+                if (res.isFailure) {
+                    Log.w("RemoteReview", "send ice failed: ${res.exceptionOrNull()?.message}")
+                }
             }
         }
     )
@@ -209,6 +214,7 @@ class LiveReviewSessionViewModel(
     private fun handleStreamEvent(event: ReviewStreamEvent) {
         when (event) {
             is ReviewStreamEvent.Connected -> {
+                Log.i("RemoteReview", "SSE connected hostActive=${event.hostActive} hostPeerId=${event.hostPeerId} viewers=${event.activeViewers}")
                 if (event.iceServers.isNotEmpty()) {
                     iceServers = event.iceServers
                 }
@@ -270,6 +276,7 @@ class LiveReviewSessionViewModel(
         val env = event.envelope
         if (env.senderId == localPeerId) return
         if (env.targetId.isNotBlank() && env.targetId != localPeerId) return
+        Log.i("RemoteReview", "Signal type=${env.type} from=${env.senderId} target=${env.targetId}")
 
         val payload = runCatching { JSONObject(env.payloadJson) }.getOrElse { JSONObject() }
         when (env.type) {

@@ -2,6 +2,7 @@ package com.apps.kinety_mobile.data.remote
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.util.Log
 import com.apps.kinety_mobile.data.model.ReviewIceServerConfig
 import com.apps.kinety_mobile.data.model.RtcConnectionState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,11 +24,16 @@ import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Native receive-only WebRTC client for Kinety Mobile Remote Review.
- * Receives live desktop screen video from the web widget without requiring audio/camera permissions.
+ *
+ * All PeerConnection and PeerConnectionFactory mutations are serialized on a single
+ * dedicated background executor so:
+ *  - WebRTC's native signaling thread can never deadlock against Kotlin locks, and
+ *  - Main-thread lifecycle callbacks (e.g., ViewModel.onCleared) never block or ANR.
  */
 class RemoteReviewRtcClient(
     context: Context,
@@ -38,7 +44,12 @@ class RemoteReviewRtcClient(
     private val eglBase: EglBase = EglBase.create()
     val eglBaseContext: EglBase.Context get() = eglBase.eglBaseContext
 
-    private val peerConnectionFactory: PeerConnectionFactory
+    private val rtcExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "KinetyRtcWorker").apply { isDaemon = true }
+    }
+
+    // Accessed exclusively on rtcExecutor
+    private var peerConnectionFactory: PeerConnectionFactory? = null
     private var peerConnection: PeerConnection? = null
     private var currentHostPeerId: String = ""
     private var remoteDescriptionSet = false
@@ -52,182 +63,228 @@ class RemoteReviewRtcClient(
     val remoteVideoTrack: StateFlow<VideoTrack?> = _remoteVideoTrack.asStateFlow()
 
     init {
+        rtcExecutor.execute {
+            ensureFactoryOnWorker()
+        }
+    }
+
+    private fun ensureFactoryOnWorker(): PeerConnectionFactory? {
+        if (released.get()) return null
+        peerConnectionFactory?.let { return it }
         ensureFactoryInitialized(appContext)
         val decoderFactory = DefaultVideoDecoderFactory(eglBase.eglBaseContext)
         val encoderFactory = DefaultVideoEncoderFactory(eglBase.eglBaseContext, true, true)
-        peerConnectionFactory = PeerConnectionFactory.builder()
+        val created = PeerConnectionFactory.builder()
             .setVideoDecoderFactory(decoderFactory)
             .setVideoEncoderFactory(encoderFactory)
             .createPeerConnectionFactory()
+        peerConnectionFactory = created
+        Log.i(TAG, "PeerConnectionFactory initialized")
+        return created
     }
 
-    @Synchronized
     fun handleRemoteOffer(
         sdp: String,
         hostPeerId: String,
         iceServers: List<ReviewIceServerConfig>
     ) {
         if (released.get()) return
-        resetPeerInternal(nextState = RtcConnectionState.CONNECTING)
-        currentHostPeerId = hostPeerId
+        rtcExecutor.execute {
+            if (released.get()) return@execute
+            Log.i(TAG, "Handling remote offer from host=$hostPeerId (sdpLen=${sdp.length})")
+            resetPeerOnWorker(nextState = RtcConnectionState.CONNECTING)
+            val factory = ensureFactoryOnWorker() ?: return@execute
+            currentHostPeerId = hostPeerId
 
-        val rtcIceServers = iceServers.mapNotNull { cfg ->
-            if (cfg.urls.isEmpty()) return@mapNotNull null
-            val builder = PeerConnection.IceServer.builder(cfg.urls)
-            if (!cfg.username.isNullOrBlank()) builder.setUsername(cfg.username)
-            if (!cfg.credential.isNullOrBlank()) builder.setPassword(cfg.credential)
-            builder.createIceServer()
-        }.ifEmpty {
-            listOf(
-                PeerConnection.IceServer.builder(
-                    listOf("stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302")
-                ).createIceServer()
-            )
-        }
+            val rtcIceServers = iceServers.mapNotNull { cfg ->
+                if (cfg.urls.isEmpty()) return@mapNotNull null
+                val builder = PeerConnection.IceServer.builder(cfg.urls)
+                if (!cfg.username.isNullOrBlank()) builder.setUsername(cfg.username)
+                if (!cfg.credential.isNullOrBlank()) builder.setPassword(cfg.credential)
+                builder.createIceServer()
+            }.ifEmpty {
+                listOf(
+                    PeerConnection.IceServer.builder(
+                        listOf("stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302")
+                    ).createIceServer()
+                )
+            }
 
-        val rtcConfig = PeerConnection.RTCConfiguration(rtcIceServers).apply {
-            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
-        }
+            val rtcConfig = PeerConnection.RTCConfiguration(rtcIceServers).apply {
+                sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+                continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+            }
 
-        val pc = peerConnectionFactory.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
-            override fun onSignalingChange(newState: PeerConnection.SignalingState?) {}
+            val pc = factory.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
+                override fun onSignalingChange(newState: PeerConnection.SignalingState?) {
+                    Log.i(TAG, "signalingState=$newState")
+                }
 
-            override fun onIceConnectionChange(newState: PeerConnection.IceConnectionState?) {
-                when (newState) {
-                    PeerConnection.IceConnectionState.CONNECTED,
-                    PeerConnection.IceConnectionState.COMPLETED -> {
-                        _connectionState.value = RtcConnectionState.CONNECTED
+                override fun onIceConnectionChange(newState: PeerConnection.IceConnectionState?) {
+                    Log.i(TAG, "iceConnectionState=$newState")
+                    when (newState) {
+                        PeerConnection.IceConnectionState.CONNECTED,
+                        PeerConnection.IceConnectionState.COMPLETED -> {
+                            _connectionState.value = RtcConnectionState.CONNECTED
+                        }
+                        PeerConnection.IceConnectionState.DISCONNECTED -> {
+                            _connectionState.value = RtcConnectionState.DISCONNECTED
+                        }
+                        PeerConnection.IceConnectionState.FAILED -> {
+                            _connectionState.value = RtcConnectionState.FAILED
+                        }
+                        PeerConnection.IceConnectionState.CLOSED -> {
+                            _connectionState.value = RtcConnectionState.WAITING_HOST
+                        }
+                        else -> Unit
                     }
-                    PeerConnection.IceConnectionState.DISCONNECTED -> {
-                        _connectionState.value = RtcConnectionState.DISCONNECTED
+                }
+
+                override fun onIceConnectionReceivingChange(receiving: Boolean) {
+                    Log.i(TAG, "iceReceiving=$receiving")
+                }
+                override fun onIceGatheringChange(newState: PeerConnection.IceGatheringState?) {
+                    Log.i(TAG, "iceGatheringState=$newState")
+                }
+
+                override fun onIceCandidate(candidate: IceCandidate?) {
+                    if (candidate != null && hostPeerId.isNotBlank()) {
+                        Log.i(TAG, "localICE=${candidate.sdp.take(70)}")
+                        onLocalIceCandidate(
+                            candidate.sdp,
+                            candidate.sdpMid,
+                            candidate.sdpMLineIndex,
+                            hostPeerId
+                        )
                     }
-                    PeerConnection.IceConnectionState.FAILED -> {
-                        _connectionState.value = RtcConnectionState.FAILED
+                }
+
+                override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) {}
+
+                override fun onAddStream(stream: MediaStream?) {
+                    val track = stream?.videoTracks?.firstOrNull()
+                    if (track != null) {
+                        Log.i(TAG, "onAddStream videoTrack=${track.id()}")
+                        track.setEnabled(true)
+                        _remoteVideoTrack.value = track
                     }
-                    PeerConnection.IceConnectionState.CLOSED -> {
-                        _connectionState.value = RtcConnectionState.WAITING_HOST
+                }
+
+                override fun onRemoveStream(stream: MediaStream?) {
+                    _remoteVideoTrack.value = null
+                }
+
+                override fun onDataChannel(dataChannel: DataChannel?) {}
+                override fun onRenegotiationNeeded() {}
+
+                override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {
+                    val track = receiver?.track() as? VideoTrack
+                    if (track != null) {
+                        Log.i(TAG, "onAddTrack videoTrack=${track.id()}")
+                        track.setEnabled(true)
+                        _remoteVideoTrack.value = track
                     }
-                    else -> Unit
                 }
-            }
 
-            override fun onIceConnectionReceivingChange(receiving: Boolean) {}
-            override fun onIceGatheringChange(newState: PeerConnection.IceGatheringState?) {}
-
-            override fun onIceCandidate(candidate: IceCandidate?) {
-                if (candidate != null && currentHostPeerId.isNotBlank()) {
-                    onLocalIceCandidate(
-                        candidate.sdp,
-                        candidate.sdpMid,
-                        candidate.sdpMLineIndex,
-                        currentHostPeerId
-                    )
-                }
-            }
-
-            override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) {}
-
-            override fun onAddStream(stream: MediaStream?) {
-                val track = stream?.videoTracks?.firstOrNull()
-                if (track != null) {
-                    track.setEnabled(true)
-                    _remoteVideoTrack.value = track
-                }
-            }
-
-            override fun onRemoveStream(stream: MediaStream?) {
-                _remoteVideoTrack.value = null
-            }
-
-            override fun onDataChannel(dataChannel: DataChannel?) {}
-            override fun onRenegotiationNeeded() {}
-
-            override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {
-                val track = receiver?.track() as? VideoTrack
-                if (track != null) {
-                    track.setEnabled(true)
-                    _remoteVideoTrack.value = track
-                }
-            }
-
-            override fun onTrack(transceiver: RtpTransceiver?) {
-                val track = transceiver?.receiver?.track() as? VideoTrack
-                if (track != null) {
-                    track.setEnabled(true)
-                    _remoteVideoTrack.value = track
-                }
-            }
-        })
-
-        if (pc == null) {
-            _connectionState.value = RtcConnectionState.FAILED
-            return
-        }
-        peerConnection = pc
-
-        val remoteDesc = SessionDescription(SessionDescription.Type.OFFER, sdp)
-        pc.setRemoteDescription(object : SimpleSdpObserver() {
-            override fun onSetSuccess() {
-                synchronized(this@RemoteReviewRtcClient) {
-                    remoteDescriptionSet = true
-                    pendingRemoteIce.forEach { pc.addIceCandidate(it) }
-                    pendingRemoteIce.clear()
-                }
-                val constraints = MediaConstraints().apply {
-                    mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
-                    mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "false"))
-                }
-                pc.createAnswer(object : SimpleSdpObserver() {
-                    override fun onCreateSuccess(desc: SessionDescription?) {
-                        if (desc == null) return
-                        pc.setLocalDescription(object : SimpleSdpObserver() {
-                            override fun onSetSuccess() {
-                                onLocalAnswer(desc.description, hostPeerId)
-                            }
-                        }, desc)
+                override fun onTrack(transceiver: RtpTransceiver?) {
+                    val track = transceiver?.receiver?.track() as? VideoTrack
+                    if (track != null) {
+                        Log.i(TAG, "onTrack videoTrack=${track.id()}")
+                        track.setEnabled(true)
+                        _remoteVideoTrack.value = track
                     }
+                }
+            })
 
-                    override fun onCreateFailure(error: String?) {
-                        _connectionState.value = RtcConnectionState.FAILED
-                    }
-                }, constraints)
-            }
-
-            override fun onSetFailure(error: String?) {
+            if (pc == null) {
+                Log.e(TAG, "createPeerConnection returned null")
                 _connectionState.value = RtcConnectionState.FAILED
+                return@execute
             }
-        }, remoteDesc)
+            peerConnection = pc
+
+            val remoteDesc = SessionDescription(SessionDescription.Type.OFFER, sdp)
+            pc.setRemoteDescription(object : SimpleSdpObserver() {
+                override fun onSetSuccess() {
+                    rtcExecutor.execute {
+                        if (released.get() || peerConnection !== pc) return@execute
+                        Log.i(TAG, "setRemoteDescription(OFFER) success; flushing ${pendingRemoteIce.size} ICE")
+                        remoteDescriptionSet = true
+                        pendingRemoteIce.forEach { pc.addIceCandidate(it) }
+                        pendingRemoteIce.clear()
+
+                        pc.createAnswer(object : SimpleSdpObserver() {
+                            override fun onCreateSuccess(desc: SessionDescription?) {
+                                if (desc == null) return
+                                rtcExecutor.execute {
+                                    if (released.get() || peerConnection !== pc) return@execute
+                                    pc.setLocalDescription(object : SimpleSdpObserver() {
+                                        override fun onSetSuccess() {
+                                            Log.i(TAG, "setLocalDescription(ANSWER) success; sending answer (sdpLen=${desc.description.length})")
+                                            onLocalAnswer(desc.description, hostPeerId)
+                                        }
+
+                                        override fun onSetFailure(error: String?) {
+                                            Log.e(TAG, "setLocalDescription(ANSWER) failed: $error")
+                                            _connectionState.value = RtcConnectionState.FAILED
+                                        }
+                                    }, desc)
+                                }
+                            }
+
+                            override fun onCreateFailure(error: String?) {
+                                Log.e(TAG, "createAnswer failed: $error")
+                                _connectionState.value = RtcConnectionState.FAILED
+                            }
+                        }, MediaConstraints())
+                    }
+                }
+
+                override fun onSetFailure(error: String?) {
+                    Log.e(TAG, "setRemoteDescription(OFFER) failed: $error")
+                    _connectionState.value = RtcConnectionState.FAILED
+                }
+            }, remoteDesc)
+        }
     }
 
-    @Synchronized
     fun addRemoteIceCandidate(candidate: String, sdpMid: String?, sdpMLineIndex: Int) {
         if (released.get() || candidate.isBlank()) return
-        val ice = IceCandidate(sdpMid ?: "", sdpMLineIndex, candidate)
-        val pc = peerConnection
-        if (pc != null && remoteDescriptionSet) {
-            pc.addIceCandidate(ice)
-        } else {
-            pendingRemoteIce.add(ice)
+        rtcExecutor.execute {
+            if (released.get()) return@execute
+            val ice = IceCandidate(sdpMid ?: "", sdpMLineIndex, candidate)
+            val pc = peerConnection
+            if (pc != null && remoteDescriptionSet) {
+                pc.addIceCandidate(ice)
+            } else {
+                pendingRemoteIce.add(ice)
+            }
         }
     }
 
-    @Synchronized
     fun resetPeer() {
-        resetPeerInternal(nextState = RtcConnectionState.WAITING_HOST)
+        if (released.get()) return
+        rtcExecutor.execute {
+            if (released.get()) return@execute
+            resetPeerOnWorker(nextState = RtcConnectionState.WAITING_HOST)
+        }
     }
 
-    private fun resetPeerInternal(nextState: RtcConnectionState) {
+    private fun resetPeerOnWorker(nextState: RtcConnectionState) {
         _remoteVideoTrack.value = null
         remoteDescriptionSet = false
         pendingRemoteIce.clear()
         currentHostPeerId = ""
-        try {
-            peerConnection?.close()
-            peerConnection?.dispose()
-        } catch (_: Exception) {
-        }
+        val oldPc = peerConnection
         peerConnection = null
+        if (oldPc != null) {
+            try {
+                oldPc.close()
+                oldPc.dispose()
+            } catch (e: Exception) {
+                Log.w(TAG, "Error disposing PeerConnection", e)
+            }
+        }
         _connectionState.value = nextState
     }
 
@@ -252,17 +309,23 @@ class RemoteReviewRtcClient(
         }
     }
 
-    @Synchronized
+    /** Non-blocking cleanup safe to call from Main Thread (ViewModel.onCleared). */
     fun release() {
         if (!released.compareAndSet(false, true)) return
-        resetPeerInternal(nextState = RtcConnectionState.IDLE)
-        try {
-            peerConnectionFactory.dispose()
-        } catch (_: Exception) {
-        }
-        try {
-            eglBase.release()
-        } catch (_: Exception) {
+        _remoteVideoTrack.value = null
+        _connectionState.value = RtcConnectionState.IDLE
+        rtcExecutor.execute {
+            resetPeerOnWorker(nextState = RtcConnectionState.IDLE)
+            try {
+                peerConnectionFactory?.dispose()
+            } catch (_: Exception) {
+            }
+            peerConnectionFactory = null
+            try {
+                eglBase.release()
+            } catch (_: Exception) {
+            }
+            rtcExecutor.shutdown()
         }
     }
 
@@ -274,6 +337,8 @@ class RemoteReviewRtcClient(
     }
 
     companion object {
+        private const val TAG = "RemoteReview"
+
         @Volatile
         private var initialized = false
 

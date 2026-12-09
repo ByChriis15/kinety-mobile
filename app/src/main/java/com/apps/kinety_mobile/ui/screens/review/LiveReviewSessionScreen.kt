@@ -572,6 +572,7 @@ private fun LiveScreenViewerCard(
         val r = boundRenderer
         val t = remoteVideoTrack
         if (r != null && t != null) {
+            android.util.Log.i("RemoteReview", "Attaching sink to videoTrack=${t.id()}")
             t.addSink(r)
         }
         onDispose {
@@ -630,7 +631,18 @@ private fun LiveScreenViewerCard(
             AndroidView(
                 factory = { ctx ->
                     SurfaceViewRenderer(ctx).apply {
-                        init(eglBaseContext, null)
+                        init(
+                            eglBaseContext,
+                            object : RendererCommon.RendererEvents {
+                                override fun onFirstFrameRendered() {
+                                    android.util.Log.i("RemoteReview", "First remote video frame rendered!")
+                                }
+
+                                override fun onFrameResolutionChanged(videoWidth: Int, videoHeight: Int, rotation: Int) {
+                                    android.util.Log.i("RemoteReview", "Video resolution=${videoWidth}x${videoHeight} rot=$rotation")
+                                }
+                            }
+                        )
                         setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
                         setEnableHardwareScaler(true)
                         setMirror(false)
