@@ -34,6 +34,8 @@ import com.apps.kinety_mobile.ui.screens.issues.IssueDetailRoute
 import com.apps.kinety_mobile.ui.screens.issues.UpsertIssueRoute
 import com.apps.kinety_mobile.ui.screens.projects.ProjectDetailRoute
 import com.apps.kinety_mobile.ui.screens.projects.ProjectsRoute
+import com.apps.kinety_mobile.ui.screens.review.LiveReviewSessionRoute
+import com.apps.kinety_mobile.ui.screens.review.ReviewHubRoute
 import com.apps.kinety_mobile.ui.screens.settings.SettingsRoute
 import com.apps.kinety_mobile.ui.screens.splash.SplashRoute
 import com.apps.kinety_mobile.ui.theme.KinetyTheme
@@ -68,6 +70,7 @@ fun KinetyApp() {
                 projectId = args?.getString("projectId")
             )
             route == Screen.Projects.route -> mainViewModel.updateUIContext(view = "projects")
+            route == Screen.RemoteReview.route -> mainViewModel.updateUIContext(view = "remote_review")
             route == Screen.Inbox.route -> mainViewModel.updateUIContext(view = "inbox")
             route == Screen.Settings.route -> mainViewModel.updateUIContext(view = "settings")
             else -> mainViewModel.updateUIContext(view = "feed")
@@ -90,6 +93,7 @@ fun KinetyApp() {
         Screen.Inbox.route,
         Screen.Feed.route,
         Screen.Projects.route,
+        Screen.RemoteReview.route,
         Screen.Settings.route
     )
 
@@ -219,6 +223,29 @@ fun KinetyApp() {
                             navController.navigate(Screen.Auth.route) {
                                 popUpTo(0) { inclusive = true }
                             }
+                        }
+                    )
+                }
+
+                composable(Screen.RemoteReview.route) {
+                    ReviewHubRoute(
+                        onOpenSession = { sessionId ->
+                            navController.navigate(Screen.LiveReviewSession.createRoute(sessionId))
+                        },
+                        onOpenIssue = { issueId ->
+                            navController.navigate(Screen.IssueDetail.createRoute(issueId))
+                        }
+                    )
+                }
+
+                composable(
+                    route = Screen.LiveReviewSession.route,
+                    arguments = listOf(navArgument("sessionId") { type = NavType.StringType })
+                ) {
+                    LiveReviewSessionRoute(
+                        onBack = { navController.popBackStack() },
+                        onOpenIssue = { issueId ->
+                            navController.navigate(Screen.IssueDetail.createRoute(issueId))
                         }
                     )
                 }

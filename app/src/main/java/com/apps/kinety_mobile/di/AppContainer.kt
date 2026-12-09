@@ -4,6 +4,7 @@ import android.content.Context
 import com.apps.kinety_mobile.data.local.KinetyDatabaseHelper
 import com.apps.kinety_mobile.data.local.UserSessionManager
 import com.apps.kinety_mobile.data.remote.NetworkConnectivityMonitor
+import com.apps.kinety_mobile.data.remote.RemoteReviewRtcClient
 import com.apps.kinety_mobile.data.repository.DefaultKinetyRepository
 import com.apps.kinety_mobile.data.repository.KinetyRepository
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +15,10 @@ import kotlinx.coroutines.Dispatchers
  */
 interface AppContainer {
     val kinetyRepository: KinetyRepository
+    fun createRemoteReviewRtcClient(
+        onLocalAnswer: (sdp: String, hostPeerId: String) -> Unit,
+        onLocalIceCandidate: (candidate: String, sdpMid: String?, sdpMLineIndex: Int, hostPeerId: String) -> Unit
+    ): RemoteReviewRtcClient
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
@@ -39,4 +44,13 @@ class DefaultAppContainer(context: Context) : AppContainer {
             ioDispatcher = Dispatchers.IO
         )
     }
+
+    override fun createRemoteReviewRtcClient(
+        onLocalAnswer: (sdp: String, hostPeerId: String) -> Unit,
+        onLocalIceCandidate: (candidate: String, sdpMid: String?, sdpMLineIndex: Int, hostPeerId: String) -> Unit
+    ): RemoteReviewRtcClient = RemoteReviewRtcClient(
+        context = appContext,
+        onLocalAnswer = onLocalAnswer,
+        onLocalIceCandidate = onLocalIceCandidate
+    )
 }
