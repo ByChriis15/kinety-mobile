@@ -91,9 +91,15 @@ import com.apps.kinety_mobile.data.model.IssueType
 import com.apps.kinety_mobile.data.model.User
 import com.apps.kinety_mobile.di.KinetyViewModelFactory
 import com.apps.kinety_mobile.ui.components.ConfirmDeleteDialog
+import com.apps.kinety_mobile.ui.components.MentionHighlightedText
+import com.apps.kinety_mobile.ui.components.MentionSuggestionsStrip
 import com.apps.kinety_mobile.ui.components.PriorityBadge
 import com.apps.kinety_mobile.ui.components.StatusChip
 import com.apps.kinety_mobile.ui.components.StatusSelectorDialog
+import com.apps.kinety_mobile.ui.components.appendMentionTrigger
+import com.apps.kinety_mobile.ui.components.detectActiveMentionQuery
+import com.apps.kinety_mobile.ui.components.insertMentionAtEnd
+import com.apps.kinety_mobile.ui.components.memberMentionHandle
 import com.apps.kinety_mobile.ui.components.parseHexColorOrDefault
 import com.apps.kinety_mobile.ui.theme.StatusDone
 import java.text.SimpleDateFormat
@@ -511,7 +517,7 @@ fun IssueDetailScreen(
                 DetailCard {
                     DetailSectionTitle("DESCRIPCIÓN")
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text(
+                    MentionHighlightedText(
                         text = if (issue.description.isNotBlank()) issue.description else "Sin descripción adicional.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -881,7 +887,7 @@ fun IssueDetailScreen(
                                         }
                                     }
 
-                                    Text(
+                                    MentionHighlightedText(
                                         text = comment.body,
                                         fontSize = 13.sp,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -934,6 +940,16 @@ fun IssueDetailScreen(
 
                     if (uiState.isRemoteMode) {
                         Spacer(modifier = Modifier.height(12.dp))
+                        val commentMentionQuery = detectActiveMentionQuery(uiState.commentInput)
+                        MentionSuggestionsStrip(
+                            members = uiState.projectMembers,
+                            query = commentMentionQuery,
+                            onSelect = { user ->
+                                onCommentInputChange(
+                                    insertMentionAtEnd(uiState.commentInput, memberMentionHandle(user))
+                                )
+                            }
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -942,10 +958,25 @@ fun IssueDetailScreen(
                             OutlinedTextField(
                                 value = uiState.commentInput,
                                 onValueChange = onCommentInputChange,
-                                placeholder = { Text("Escribe un comentario…", fontSize = 13.sp) },
+                                placeholder = { Text("Escribe un comentario… usa @ para mencionar", fontSize = 13.sp) },
                                 maxLines = 4,
                                 modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp)
+                                shape = RoundedCornerShape(12.dp),
+                                trailingIcon = if (uiState.projectMembers.isNotEmpty()) {
+                                    {
+                                        TextButton(
+                                            onClick = {
+                                                onCommentInputChange(appendMentionTrigger(uiState.commentInput))
+                                            }
+                                        ) {
+                                            Text(
+                                                text = "@",
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                } else null
                             )
                             IconButton(
                                 onClick = onSubmitComment,
