@@ -1,5 +1,9 @@
 package com.apps.kinety_mobile.ui.screens.settings
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,6 +40,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.apps.kinety_mobile.data.model.AuthMode
 import com.apps.kinety_mobile.di.KinetyViewModelFactory
+import com.apps.kinety_mobile.notifications.KinetyNotificationHelper
 import com.apps.kinety_mobile.ui.components.ConfirmDeleteDialog
 import com.apps.kinety_mobile.ui.components.KinetyBackdrop
 import com.apps.kinety_mobile.ui.theme.AppThemeMode
@@ -80,6 +88,8 @@ fun SettingsRoute(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
         onSelectTheme = viewModel::setThemeMode,
+        onToggleNotifications = viewModel::setNotificationsEnabled,
+        onSendTestNotification = viewModel::sendTestNotification,
         onSyncCloud = viewModel::syncWithCloud,
         onResetSeedData = viewModel::resetSeedData,
         onConfirmLogout = viewModel::logout
@@ -91,12 +101,26 @@ fun SettingsScreen(
     uiState: SettingsUiState,
     snackbarHostState: SnackbarHostState,
     onSelectTheme: (AppThemeMode) -> Unit,
+    onToggleNotifications: (Boolean) -> Unit,
+    onSendTestNotification: () -> Unit,
     onSyncCloud: () -> Unit,
     onResetSeedData: () -> Unit,
     onConfirmLogout: () -> Unit
 ) {
+    val context = LocalContext.current
     var showResetDialog by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var hasSystemPermission by remember {
+        mutableStateOf(KinetyNotificationHelper.hasNotificationPermission(context))
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasSystemPermission = granted || KinetyNotificationHelper.hasNotificationPermission(context)
+        if (hasSystemPermission) {
+            onToggleNotifications(true)
+        }
+    }
     val scrollState = rememberScrollState()
 
     KinetyBackdrop {
@@ -268,6 +292,84 @@ fun SettingsScreen(
                                     maxLines = 1
                                 )
                             }
+                        }
+                    }
+                }
+
+                // Notifications Control Card
+                Column {
+                    Text(
+                        text = "NOTIFICACIONES",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Alertas del dispositivo",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (!hasSystemPermission) {
+                                        "Permiso del sistema pendiente. Actívalo para recibir alertas de issues e invitaciones."
+                                    } else {
+                                        "Recibe alertas en tiempo real y en segundo plano con acceso directo a la issue."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = uiState.notificationsEnabled && hasSystemPermission,
+                                onCheckedChange = { checked ->
+                                    if (checked && !hasSystemPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        onToggleNotifications(checked)
+                                    }
+                                }
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                if (!hasSystemPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    onSendTestNotification()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.NotificationsActive,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (!hasSystemPermission) "Permitir notificaciones" else "Enviar notificación de prueba",
+                                fontSize = 12.5.sp
+                            )
                         }
                     }
                 }

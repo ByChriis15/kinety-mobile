@@ -22,6 +22,7 @@ data class SettingsUiState(
     val authMode: AuthMode = AuthMode.LOCAL,
     val themeMode: AppThemeMode = AppThemeMode.MERLOT_NOIR,
     val activeWorkspace: Workspace? = null,
+    val notificationsEnabled: Boolean = true,
     val isSyncing: Boolean = false
 )
 
@@ -63,14 +64,16 @@ class SettingsViewModel(
     val uiState: StateFlow<SettingsUiState> = combine(
         userSnapshot,
         repository.activeWorkspaceFlow,
+        repository.notificationsEnabledFlow,
         isSyncingFlow
-    ) { user, activeWorkspace, isSyncing ->
+    ) { user, activeWorkspace, notificationsEnabled, isSyncing ->
         SettingsUiState(
             userName = user.userName,
             userEmail = user.userEmail,
             authMode = user.authMode,
             themeMode = user.themeMode,
             activeWorkspace = activeWorkspace,
+            notificationsEnabled = notificationsEnabled,
             isSyncing = isSyncing
         )
     }.stateIn(
@@ -82,6 +85,29 @@ class SettingsViewModel(
     fun setThemeMode(mode: AppThemeMode) {
         viewModelScope.launch {
             repository.setThemeMode(mode)
+        }
+    }
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setNotificationsEnabled(enabled)
+            _events.emit(
+                SettingsUiEvent.ShowMessage(
+                    if (enabled) "Notificaciones activadas" else "Notificaciones pausadas"
+                )
+            )
+        }
+    }
+
+    fun sendTestNotification() {
+        viewModelScope.launch {
+            val sent = repository.sendTestNotification()
+            _events.emit(
+                SettingsUiEvent.ShowMessage(
+                    if (sent) "Notificación de prueba enviada"
+                    else "Habilita el permiso de notificaciones en Android primero"
+                )
+            )
         }
     }
 
