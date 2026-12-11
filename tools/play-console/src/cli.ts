@@ -304,7 +304,14 @@ async function cmdUpload(
   flags: Record<string, string | boolean>
 ) {
   const filePath = getStringFlag(flags, "file", true)!;
-  const track = getStringFlag(flags, "track") ?? "internal";
+  const trackRaw = getStringFlag(flags, "track") ?? "internal";
+  const tracks = trackRaw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (tracks.length === 0) {
+    throw new Error("Debe especificar al menos un track válido en --track.");
+  }
   const status = getStringFlag(flags, "status") ?? "completed";
   const name = getStringFlag(flags, "name");
   const notesLang = getStringFlag(flags, "notes-lang") ?? "es-419";
@@ -346,7 +353,7 @@ async function cmdUpload(
     releaseNotes = [{ language: notesLang, text: notesText }];
   }
 
-  const release: androidpublisher_v3.Schema$TrackRelease = {
+  const baseRelease: androidpublisher_v3.Schema$TrackRelease = {
     status,
     ...(name ? { name } : {}),
     ...(fractionStr ? { userFraction: Number(fractionStr) } : {}),
@@ -368,22 +375,32 @@ async function cmdUpload(
       throw new Error("Google Play no devolvió versionCode al subir el bundle.");
     }
 
-    release.versionCodes = [String(versionCode)];
+    const updatedTracks: androidpublisher_v3.Schema$Track[] = [];
+    for (const track of tracks) {
+      const releaseForTrack: androidpublisher_v3.Schema$TrackRelease = {
+        ...baseRelease,
+        versionCodes: [String(versionCode)],
+        ...(track === "internal" && status === "inProgress"
+          ? { status: "completed", userFraction: undefined }
+          : {}),
+      };
 
-    const trackRes = await publisher.edits.tracks.update({
-      packageName: PACKAGE_NAME,
-      editId,
-      track,
-      requestBody: {
+      const trackRes = await publisher.edits.tracks.update({
+        packageName: PACKAGE_NAME,
+        editId,
         track,
-        releases: [release],
-      },
-    });
+        requestBody: {
+          track,
+          releases: [releaseForTrack],
+        },
+      });
+      updatedTracks.push(trackRes.data);
+    }
 
     return {
       committed: !dryRun,
       bundle: uploadRes.data,
-      track: trackRes.data,
+      tracks: updatedTracks,
     };
   });
 

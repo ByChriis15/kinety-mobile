@@ -6,13 +6,14 @@ on:
   workflow_dispatch:
     inputs:
       track:
-        description: "Track destino en Google Play (vacío = variable PLAY_RELEASE_TRACK o alpha)"
+        description: "Track(s) destino en Google Play separados por coma (vacío = PLAY_RELEASE_TRACK o alpha,internal)"
         required: false
         type: choice
-        default: alpha
+        default: alpha,internal
         options:
-          - alpha
+          - alpha,internal
           - internal
+          - alpha
           - beta
           - production
       status:
@@ -126,12 +127,12 @@ jobs:
           TAG_NAME="${RP_TAG:-}"
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            TRACK="${INPUT_TRACK:-${VAR_TRACK:-alpha}}"
+            TRACK="${INPUT_TRACK:-${VAR_TRACK:-alpha,internal}}"
             STATUS="${INPUT_STATUS:-${VAR_STATUS:-completed}}"
             FRACTION="${INPUT_FRACTION:-}"
             DRY_RUN="${INPUT_DRY_RUN:-false}"
           else
-            TRACK="${VAR_TRACK:-alpha}"
+            TRACK="${VAR_TRACK:-alpha,internal}"
             STATUS="${VAR_STATUS:-completed}"
             FRACTION=""
             DRY_RUN="false"

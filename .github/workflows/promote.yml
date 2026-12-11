@@ -29,6 +29,7 @@ on:
           - production
           - beta
           - alpha
+          - internal
       status:
         description: "Estado deseado del release"
         required: true
