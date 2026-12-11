@@ -1,4 +1,4 @@
-# Custom Google Play release notes (en-US).
-# Lines starting with '#' are ignored.
-# If this file is left empty (comments only), CI will auto-generate notes
-# from the GitHub Release changelog (max 500 characters).
+What's new in Kinety 1.3.0:
+• New live Remote Review: view real-time screens via WebRTC directly from mobile.
+• Canvas annotation tools and batch promotion of review notes into issues.
+• Stability and performance improvements preventing UI freezes during live sessions.
