@@ -172,7 +172,7 @@ jobs:
             --langs "es-419,en-US" \
             --out /tmp/play-notes.json
 
-      - name: Compilar .aab firmado (bundleRelease)
+      - name: Compilar .aab y .apk firmados (bundleRelease + assembleRelease)
         env:
           VERSION_NAME: ${{ steps.config.outputs.version_name }}
           VERSION_CODE: ${{ steps.config.outputs.version_code }}
@@ -182,7 +182,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KINETY_API_URL: ${{ secrets.KINETY_API_URL }}
           CLERK_PUBLISHABLE_KEY: ${{ secrets.CLERK_PUBLISHABLE_KEY }}
-        run: ./gradlew bundleRelease --stacktrace
+        run: ./gradlew bundleRelease assembleRelease --stacktrace
 
       - name: Subir .aab y notas de versión a Google Play
         env:
@@ -211,7 +211,16 @@ jobs:
           fi
           bun run play "${ARGS[@]}"
 
-      - name: Adjuntar .aab al GitHub Release
+      - name: Subir .apk y .aab como artefactos del workflow
+        uses: actions/upload-artifact@v4
+        with:
+          name: kinety-${{ steps.config.outputs.version_name }}-vc${{ steps.config.outputs.version_code }}
+          retention-days: 14
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/bundle/release/app-release.aab
+
+      - name: Adjuntar .apk y .aab al GitHub Release
         if: ${{ steps.config.outputs.tag_name != '' && steps.config.outputs.dry_run != 'true' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -220,6 +229,7 @@ jobs:
           VERSION_CODE: ${{ steps.config.outputs.version_code }}
         run: |
           gh release upload "$TAG_NAME" \
+            "app/build/outputs/apk/release/app-release.apk#kinety-${VERSION_NAME}-vc${VERSION_CODE}.apk" \
             "app/build/outputs/bundle/release/app-release.aab#kinety-${VERSION_NAME}-vc${VERSION_CODE}.aab" \
             --clobber
 
