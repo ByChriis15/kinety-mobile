@@ -24,6 +24,7 @@ import com.apps.kinety_mobile.data.model.Project
 import com.apps.kinety_mobile.data.model.ProjectModule
 import com.apps.kinety_mobile.data.model.User
 import com.apps.kinety_mobile.data.model.Workspace
+import com.apps.kinety_mobile.data.model.WorkspaceInvitation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -109,6 +110,74 @@ object KinetyApiClient {
                     )
                 }
             }
+        }
+    }
+
+    suspend fun createWorkspace(
+        baseUrl: String,
+        token: String,
+        name: String,
+        slug: String? = null
+    ): Result<Workspace> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("name", name.trim())
+                if (!slug.isNullOrBlank()) {
+                    put("slug", slug.trim())
+                }
+            }
+            val resp = request("POST", "${normalizeUrl(baseUrl)}/api/workspaces", token, payload.toString())
+            requireSuccess(resp)
+            val o = JSONObject(resp.body)
+            Workspace(
+                id = o.optString("id"),
+                name = o.optString("name", name.trim()),
+                slug = o.optString("slug", slug.orEmpty()),
+                plan = o.optString("plan", "free")
+            )
+        }
+    }
+
+    suspend fun listMyInvitations(baseUrl: String, token: String): Result<List<WorkspaceInvitation>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val resp = request("GET", "${normalizeUrl(baseUrl)}/api/me/invitations", token, null)
+            requireSuccess(resp)
+            val arr = JSONArray(resp.body)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val wsObj = o.optJSONObject("workspace")
+                    val inviterObj = o.optJSONObject("invited_by_user")
+                    add(
+                        WorkspaceInvitation(
+                            id = o.optString("id"),
+                            workspaceId = o.optString("workspace_id"),
+                            email = o.optString("email", ""),
+                            role = o.optString("role", "Member"),
+                            invitedBy = o.optString("invited_by", ""),
+                            status = o.optString("status", "pending"),
+                            workspaceName = wsObj?.optString("name", "").orEmpty(),
+                            invitedByName = inviterObj?.optString("name", "").orEmpty(),
+                            invitedByEmail = inviterObj?.optString("email", "").orEmpty(),
+                            createdAt = o.optString("created_at", "")
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun acceptInvitation(baseUrl: String, token: String, invitationId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val resp = request("POST", "${normalizeUrl(baseUrl)}/api/invitations/$invitationId/accept", token, "{}")
+            requireSuccess(resp)
+        }
+    }
+
+    suspend fun rejectInvitation(baseUrl: String, token: String, invitationId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val resp = request("POST", "${normalizeUrl(baseUrl)}/api/invitations/$invitationId/reject", token, "{}")
+            requireSuccess(resp)
         }
     }
 
@@ -435,6 +504,67 @@ object KinetyApiClient {
                     add(parseGoal(arr.getJSONObject(i)))
                 }
             }
+        }
+    }
+
+    suspend fun createGoal(
+        baseUrl: String,
+        token: String,
+        projectId: String,
+        name: String,
+        description: String,
+        color: String,
+        status: String,
+        targetDate: String?
+    ): Result<IssueGoal> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("name", name.trim())
+                put("description", description.trim())
+                put("color", color)
+                put("status", status)
+                if (!targetDate.isNullOrBlank()) {
+                    put("target_date", targetDate.trim())
+                }
+            }
+            val resp = request("POST", "${normalizeUrl(baseUrl)}/api/projects/$projectId/goals", token, payload.toString())
+            requireSuccess(resp)
+            parseGoal(JSONObject(resp.body))
+        }
+    }
+
+    suspend fun updateGoal(
+        baseUrl: String,
+        token: String,
+        goalId: String,
+        name: String,
+        description: String,
+        color: String,
+        status: String,
+        targetDate: String?
+    ): Result<IssueGoal> = withContext(Dispatchers.IO) {
+        runCatching {
+            val payload = JSONObject().apply {
+                put("name", name.trim())
+                put("description", description.trim())
+                put("color", color)
+                put("status", status)
+                if (targetDate.isNullOrBlank()) {
+                    put("target_date", JSONObject.NULL)
+                } else {
+                    put("target_date", targetDate.trim())
+                }
+            }
+            val resp = request("PATCH", "${normalizeUrl(baseUrl)}/api/goals/$goalId", token, payload.toString())
+            requireSuccess(resp)
+            parseGoal(JSONObject(resp.body))
+        }
+    }
+
+    suspend fun deleteGoal(baseUrl: String, token: String, goalId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val resp = request("DELETE", "${normalizeUrl(baseUrl)}/api/goals/$goalId", token, null)
+            requireSuccess(resp)
         }
     }
 
@@ -965,6 +1095,15 @@ object KinetyApiClient {
     }
 
     private fun parseGoal(o: JSONObject): IssueGoal {
+        val tagsArr = o.optJSONArray("tags")
+        val tags = buildList {
+            if (tagsArr != null) {
+                for (i in 0 until tagsArr.length()) {
+                    val t = tagsArr.optString(i).trim()
+                    if (t.isNotEmpty()) add(t)
+                }
+            }
+        }
         return IssueGoal(
             id = o.optString("id"),
             projectId = o.optString("project_id", ""),
@@ -973,7 +1112,10 @@ object KinetyApiClient {
             status = o.optString("status", "in_progress"),
             color = o.optString("color", "#A33C59"),
             targetDate = normalizeDateOnly(o.optCleanString("target_date")),
-            progressPercent = o.optInt("progress_percent", 0)
+            issuesCount = o.optInt("issues_count", 0),
+            doneCount = o.optInt("done_count", 0),
+            progressPercent = o.optInt("progress_percent", 0),
+            tags = tags
         )
     }
 

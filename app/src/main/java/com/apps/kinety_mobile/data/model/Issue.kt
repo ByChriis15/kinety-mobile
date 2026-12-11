@@ -59,7 +59,10 @@ data class IssueGoal(
     val status: String = "in_progress",
     val color: String = "#A33C59",
     val targetDate: String? = null,
-    val progressPercent: Int = 0
+    val issuesCount: Int = 0,
+    val doneCount: Int = 0,
+    val progressPercent: Int = 0,
+    val tags: List<String> = emptyList()
 )
 
 data class IssueLabel(

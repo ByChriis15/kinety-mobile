@@ -23,6 +23,7 @@ import com.apps.kinety_mobile.data.model.ReviewSignalResponse
 import com.apps.kinety_mobile.data.model.ReviewStreamEvent
 import com.apps.kinety_mobile.data.model.User
 import com.apps.kinety_mobile.data.model.Workspace
+import com.apps.kinety_mobile.data.model.WorkspaceInvitation
 import com.apps.kinety_mobile.data.remote.ClerkAuthOutcome
 import com.apps.kinety_mobile.data.remote.ClerkOAuthStart
 import com.apps.kinety_mobile.ui.theme.AppThemeMode
@@ -41,6 +42,8 @@ interface KinetyRepository {
     val projectsFlow: StateFlow<List<Project>>
     val workspacesFlow: StateFlow<List<Workspace>>
     val activeWorkspaceFlow: StateFlow<Workspace?>
+    val pendingInvitationsFlow: StateFlow<List<WorkspaceInvitation>>
+    val initialWorkspaceSyncDoneFlow: StateFlow<Boolean>
     val notificationsFlow: StateFlow<List<KinetyNotification>>
     val unreadCountFlow: StateFlow<Int>
     val agentChatsFlow: StateFlow<List<AgentChat>>
@@ -56,6 +59,7 @@ interface KinetyRepository {
 
     // Session & preferences streams
     val themeModeFlow: Flow<AppThemeMode>
+    val notificationsEnabledFlow: Flow<Boolean>
     val isLoggedInFlow: Flow<Boolean>
     val rememberMeFlow: Flow<Boolean>
     val authModeFlow: Flow<AuthMode>
@@ -64,6 +68,8 @@ interface KinetyRepository {
     val userIdFlow: Flow<String>
 
     suspend fun setThemeMode(mode: AppThemeMode)
+    suspend fun setNotificationsEnabled(enabled: Boolean)
+    fun sendTestNotification(): Boolean
     suspend fun setLastProjectId(projectId: String?)
 
     // Connection & Auth
@@ -106,6 +112,10 @@ interface KinetyRepository {
     fun startRealtimeSync()
     fun stopRealtimeSync()
     suspend fun switchWorkspace(workspaceId: String)
+    suspend fun createWorkspace(name: String, slug: String? = null): Result<Workspace>
+    suspend fun refreshInvitations()
+    suspend fun acceptInvitation(invitationId: String): Result<Unit>
+    suspend fun rejectInvitation(invitationId: String): Result<Unit>
     suspend fun loadProjectSegmentAsync(
         projectId: String?,
         statusFilter: String? = null,
@@ -131,6 +141,23 @@ interface KinetyRepository {
 
     // Issue rich relations: Goals, Labels, Subtasks, Dependencies, Comments, Attachments, Versions
     suspend fun getGoalsForProject(projectId: String): List<IssueGoal>
+    suspend fun createGoal(
+        projectId: String,
+        name: String,
+        description: String,
+        color: String,
+        status: String,
+        targetDate: String?
+    ): Result<IssueGoal>
+    suspend fun updateGoal(
+        goalId: String,
+        name: String,
+        description: String,
+        color: String,
+        status: String,
+        targetDate: String?
+    ): Result<IssueGoal>
+    suspend fun deleteGoal(goalId: String): Result<Unit>
     suspend fun getLabelsForProject(projectId: String): List<IssueLabel>
     suspend fun createProjectLabel(projectId: String, name: String, color: String): Result<IssueLabel>
     suspend fun setIssueLabels(issueId: String, labelIds: List<String>): Result<Issue>

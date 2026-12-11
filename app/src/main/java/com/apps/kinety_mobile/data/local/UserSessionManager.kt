@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.apps.kinety_mobile.BuildConfig
 import com.apps.kinety_mobile.data.model.AuthMode
@@ -30,6 +31,9 @@ class UserSessionManager(private val context: Context) {
         private val KEY_CLERK_CLIENT_TOKEN = stringPreferencesKey("clerk_client_token")
         private val KEY_CLERK_SESSION_ID = stringPreferencesKey("clerk_session_id")
         private val KEY_API_TOKEN = stringPreferencesKey("api_token")
+        private val KEY_NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+        private val KEY_NOTIFIED_IDS = stringSetPreferencesKey("notified_notification_ids")
+        private val KEY_NOTIFIED_IDS_SEEDED = booleanPreferencesKey("notified_ids_seeded")
     }
 
     val backendUrl: String
@@ -92,6 +96,18 @@ class UserSessionManager(private val context: Context) {
         prefs[KEY_API_TOKEN] ?: ""
     }
 
+    val notificationsEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_NOTIFICATIONS_ENABLED] ?: true
+    }
+
+    val notifiedIdsFlow: Flow<Set<String>> = context.dataStore.data.map { prefs ->
+        prefs[KEY_NOTIFIED_IDS] ?: emptySet()
+    }
+
+    val notifiedIdsSeededFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_NOTIFIED_IDS_SEEDED] ?: false
+    }
+
     suspend fun saveSession(
         userId: String,
         name: String,
@@ -151,6 +167,24 @@ class UserSessionManager(private val context: Context) {
         }
     }
 
+    suspend fun setNotificationsEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_NOTIFICATIONS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun markNotifiedIds(ids: Collection<String>, markSeeded: Boolean = true) {
+        if (ids.isEmpty() && !markSeeded) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[KEY_NOTIFIED_IDS] ?: emptySet()
+            val merged = (current + ids).toList().takeLast(250).toSet()
+            prefs[KEY_NOTIFIED_IDS] = merged
+            if (markSeeded) {
+                prefs[KEY_NOTIFIED_IDS_SEEDED] = true
+            }
+        }
+    }
+
     suspend fun clearSession() {
         context.dataStore.edit { prefs ->
             prefs[KEY_IS_LOGGED_IN] = false
@@ -161,6 +195,8 @@ class UserSessionManager(private val context: Context) {
             prefs.remove(KEY_CLERK_SESSION_ID)
             prefs.remove(KEY_API_TOKEN)
             prefs.remove(KEY_ACTIVE_WORKSPACE_ID)
+            prefs.remove(KEY_NOTIFIED_IDS)
+            prefs.remove(KEY_NOTIFIED_IDS_SEEDED)
             prefs[KEY_AUTH_MODE] = AuthMode.LOCAL.name
         }
     }

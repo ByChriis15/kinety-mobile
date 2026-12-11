@@ -1,5 +1,6 @@
 package com.apps.kinety_mobile.data.repository
 
+import android.content.Context
 import com.apps.kinety_mobile.data.local.KinetyDatabaseHelper
 import com.apps.kinety_mobile.data.local.PendingSyncOp
 import com.apps.kinety_mobile.data.local.UserSessionManager
@@ -27,6 +28,7 @@ import com.apps.kinety_mobile.data.model.ReviewSignalResponse
 import com.apps.kinety_mobile.data.model.ReviewStreamEvent
 import com.apps.kinety_mobile.data.model.User
 import com.apps.kinety_mobile.data.model.Workspace
+import com.apps.kinety_mobile.data.model.WorkspaceInvitation
 import com.apps.kinety_mobile.data.remote.ClerkAuthClient
 import com.apps.kinety_mobile.data.remote.ClerkAuthOutcome
 import com.apps.kinety_mobile.data.remote.ClerkOAuthStart
@@ -35,6 +37,7 @@ import com.apps.kinety_mobile.data.remote.KinetyApiClient
 import com.apps.kinety_mobile.data.remote.KinetyHttpException
 import com.apps.kinety_mobile.data.remote.NetworkConnectivityMonitor
 import com.apps.kinety_mobile.data.remote.RemoteReviewApiClient
+import com.apps.kinety_mobile.notifications.KinetyNotificationHelper
 import com.apps.kinety_mobile.ui.theme.AppThemeMode
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -70,6 +73,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * SSE real-time stream, and remote REST/Clerk APIs.
  */
 class DefaultKinetyRepository(
+    private val appContext: Context,
     private val dbHelper: KinetyDatabaseHelper,
     private val sessionManager: UserSessionManager,
     private val connectivityMonitor: NetworkConnectivityMonitor,
@@ -91,6 +95,12 @@ class DefaultKinetyRepository(
 
     private val _activeWorkspaceFlow = MutableStateFlow<Workspace?>(null)
     override val activeWorkspaceFlow: StateFlow<Workspace?> = _activeWorkspaceFlow.asStateFlow()
+
+    private val _pendingInvitationsFlow = MutableStateFlow<List<WorkspaceInvitation>>(emptyList())
+    override val pendingInvitationsFlow: StateFlow<List<WorkspaceInvitation>> = _pendingInvitationsFlow.asStateFlow()
+
+    private val _initialWorkspaceSyncDoneFlow = MutableStateFlow(false)
+    override val initialWorkspaceSyncDoneFlow: StateFlow<Boolean> = _initialWorkspaceSyncDoneFlow.asStateFlow()
 
     private val _notificationsFlow = MutableStateFlow<List<KinetyNotification>>(emptyList())
     override val notificationsFlow: StateFlow<List<KinetyNotification>> = _notificationsFlow.asStateFlow()
@@ -162,6 +172,7 @@ class DefaultKinetyRepository(
 
     // Session & preferences streams exposed through SSOT
     override val themeModeFlow: Flow<AppThemeMode> = sessionManager.themeModeFlow
+    override val notificationsEnabledFlow: Flow<Boolean> = sessionManager.notificationsEnabledFlow
     override val isLoggedInFlow: Flow<Boolean> = sessionManager.isLoggedInFlow
     override val rememberMeFlow: Flow<Boolean> = sessionManager.rememberMeFlow
     override val authModeFlow: Flow<AuthMode> = sessionManager.authModeFlow
@@ -171,6 +182,19 @@ class DefaultKinetyRepository(
 
     override suspend fun setThemeMode(mode: AppThemeMode) = withContext(ioDispatcher) {
         sessionManager.setThemeMode(mode)
+    }
+
+    override suspend fun setNotificationsEnabled(enabled: Boolean) = withContext(ioDispatcher) {
+        sessionManager.setNotificationsEnabled(enabled)
+        if (enabled && sessionManager.isLoggedInFlow.first() && isRemoteMode()) {
+            KinetyNotificationHelper.scheduleBackgroundSync(appContext)
+        } else if (!enabled) {
+            KinetyNotificationHelper.cancelBackgroundSync(appContext)
+        }
+    }
+
+    override fun sendTestNotification(): Boolean {
+        return KinetyNotificationHelper.showTestNotification(appContext)
     }
 
     override suspend fun setLastProjectId(projectId: String?) = withContext(ioDispatcher) {
@@ -308,11 +332,14 @@ class DefaultKinetyRepository(
         _issuesFlow.value = emptyList()
         _workspacesFlow.value = emptyList()
         _activeWorkspaceFlow.value = null
+        _pendingInvitationsFlow.value = emptyList()
+        _initialWorkspaceSyncDoneFlow.value = false
         _notificationsFlow.value = emptyList()
         _unreadCountFlow.value = 0
         _agentChatsFlow.value = emptyList()
         _aiActionsFlow.value = emptyList()
         _activeChatIdFlow.value = null
+        KinetyNotificationHelper.cancelBackgroundSync(appContext)
         sessionManager.clearSession()
     }
 
@@ -546,11 +573,14 @@ class DefaultKinetyRepository(
         _issuesFlow.value = emptyList()
         _workspacesFlow.value = emptyList()
         _activeWorkspaceFlow.value = null
+        _pendingInvitationsFlow.value = emptyList()
+        _initialWorkspaceSyncDoneFlow.value = false
         _notificationsFlow.value = emptyList()
         _unreadCountFlow.value = 0
         _agentChatsFlow.value = emptyList()
         _aiActionsFlow.value = emptyList()
         _activeChatIdFlow.value = null
+        KinetyNotificationHelper.cancelBackgroundSync(appContext)
         sessionManager.clearSession()
     }
 
@@ -558,6 +588,14 @@ class DefaultKinetyRepository(
     // REALTIME SSE & OFFLINE OUTBOX FLUSH
     // ==========================================
     override fun startRealtimeSync() {
+        repoScope.launch {
+            if (sessionManager.isLoggedInFlow.first() &&
+                isRemoteMode() &&
+                sessionManager.notificationsEnabledFlow.first()
+            ) {
+                KinetyNotificationHelper.scheduleBackgroundSync(appContext)
+            }
+        }
         if (realtimeJob?.isActive == true) return
         realtimeJob = repoScope.launch {
             var backoffMs = 3_000L
@@ -572,9 +610,10 @@ class DefaultKinetyRepository(
                     continue
                 }
                 val res = KinetyApiClient.streamNotifications(baseUrl, token) { _, _ ->
-                    // Server pushed a live event: refresh notifications and active issues
+                    // Server pushed a live event: refresh notifications, invitations and active issues
                     backoffMs = 3_000L
                     refreshNotifications()
+                    refreshInvitations()
                     val selectedProj = currentProjectFilter
                     if (!selectedProj.isNullOrBlank()) {
                         loadProjectSegmentAsync(selectedProj, currentStatusFilter, currentSearchQuery, forceRefresh = true)
@@ -756,6 +795,13 @@ class DefaultKinetyRepository(
                         sessionManager.setActiveWorkspaceId(activeWs.id)
                     }
 
+                    // Always fetch pending invitations for the current user even if workspaces is empty
+                    val invDeferred = KinetyApiClient.listMyInvitations(baseUrl, token).getOrNull()
+                    if (invDeferred != null) {
+                        _pendingInvitationsFlow.value = invDeferred
+                    }
+                    _initialWorkspaceSyncDoneFlow.value = true
+
                     val remoteProjects = KinetyApiClient.listProjects(baseUrl, token, activeWs?.id).getOrNull()
                     if (remoteProjects != null) {
                         val projectIds = remoteProjects.map { it.id }.toSet()
@@ -790,6 +836,8 @@ class DefaultKinetyRepository(
                 val localWs = Workspace(id = "ws-local", name = "Kinety Local", slug = "local", plan = "offline")
                 _workspacesFlow.value = listOf(localWs)
                 _activeWorkspaceFlow.value = localWs
+                _pendingInvitationsFlow.value = emptyList()
+                _initialWorkspaceSyncDoneFlow.value = true
             }
 
             refreshProjects()
@@ -812,6 +860,76 @@ class DefaultKinetyRepository(
         _activeChatIdFlow.value = null
         _aiActionsFlow.value = emptyList()
         refreshAll()
+    }
+
+    override suspend fun createWorkspace(name: String, slug: String?): Result<Workspace> = withContext(ioDispatcher) {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("El nombre del workspace es obligatorio"))
+        }
+        val cleanSlug = slug?.trim()?.takeIf { it.isNotBlank() }
+        if (!isRemoteMode()) {
+            val localWs = Workspace(
+                id = "ws-local-${System.currentTimeMillis()}",
+                name = cleanName,
+                slug = cleanSlug ?: cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-'),
+                plan = "offline"
+            )
+            _workspacesFlow.value = _workspacesFlow.value + localWs
+            _activeWorkspaceFlow.value = localWs
+            return@withContext Result.success(localWs)
+        }
+        val res = executeAuthenticated { token ->
+            KinetyApiClient.createWorkspace(baseUrl, token, cleanName, cleanSlug)
+        }
+        res.onSuccess { created ->
+            val updatedList = (_workspacesFlow.value.filterNot { it.id == created.id }) + created
+            _workspacesFlow.value = updatedList
+            switchWorkspace(created.id)
+        }
+        res
+    }
+
+    override suspend fun refreshInvitations() = withContext(ioDispatcher) {
+        if (!isRemoteMode()) {
+            _pendingInvitationsFlow.value = emptyList()
+            return@withContext
+        }
+        val res = executeAuthenticated { token ->
+            KinetyApiClient.listMyInvitations(baseUrl, token)
+        }
+        res.onSuccess { list ->
+            _pendingInvitationsFlow.value = list
+        }
+    }
+
+    override suspend fun acceptInvitation(invitationId: String): Result<Unit> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext Result.failure(IllegalStateException("Disponible solo en modo conectado"))
+        val targetInv = _pendingInvitationsFlow.value.firstOrNull { it.id == invitationId }
+        val res = executeAuthenticated { token ->
+            KinetyApiClient.acceptInvitation(baseUrl, token, invitationId)
+        }
+        res.onSuccess {
+            _pendingInvitationsFlow.value = _pendingInvitationsFlow.value.filterNot { it.id == invitationId }
+            refreshAll()
+            val invitedWsId = targetInv?.workspaceId
+            if (!invitedWsId.isNullOrBlank() && _workspacesFlow.value.any { it.id == invitedWsId }) {
+                switchWorkspace(invitedWsId)
+            }
+        }
+        res
+    }
+
+    override suspend fun rejectInvitation(invitationId: String): Result<Unit> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext Result.failure(IllegalStateException("Disponible solo en modo conectado"))
+        val res = executeAuthenticated { token ->
+            KinetyApiClient.rejectInvitation(baseUrl, token, invitationId)
+        }
+        res.onSuccess {
+            _pendingInvitationsFlow.value = _pendingInvitationsFlow.value.filterNot { it.id == invitationId }
+            refreshNotifications()
+        }
+        res
     }
 
     override suspend fun loadProjectSegmentAsync(
@@ -1181,6 +1299,41 @@ class DefaultKinetyRepository(
         KinetyApiClient.listProjectGoals(baseUrl, token, projectId).getOrDefault(emptyList())
     }
 
+    override suspend fun createGoal(
+        projectId: String,
+        name: String,
+        description: String,
+        color: String,
+        status: String,
+        targetDate: String?
+    ): Result<IssueGoal> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext Result.failure(Exception("Disponible con cuenta Kinety Cloud"))
+        executeAuthenticated { token ->
+            KinetyApiClient.createGoal(baseUrl, token, projectId, name, description, color, status, targetDate)
+        }
+    }
+
+    override suspend fun updateGoal(
+        goalId: String,
+        name: String,
+        description: String,
+        color: String,
+        status: String,
+        targetDate: String?
+    ): Result<IssueGoal> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext Result.failure(Exception("Disponible con cuenta Kinety Cloud"))
+        executeAuthenticated { token ->
+            KinetyApiClient.updateGoal(baseUrl, token, goalId, name, description, color, status, targetDate)
+        }
+    }
+
+    override suspend fun deleteGoal(goalId: String): Result<Unit> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext Result.failure(Exception("Disponible con cuenta Kinety Cloud"))
+        executeAuthenticated { token ->
+            KinetyApiClient.deleteGoal(baseUrl, token, goalId)
+        }
+    }
+
     override suspend fun getLabelsForProject(projectId: String): List<IssueLabel> = withContext(ioDispatcher) {
         if (!isRemoteMode()) return@withContext emptyList()
         val token = getActiveBearerToken() ?: return@withContext emptyList()
@@ -1473,10 +1626,30 @@ class DefaultKinetyRepository(
             dbHelper.replaceNotifications(list)
             _notificationsFlow.value = list
             _unreadCountFlow.value = list.count { !it.read && !it.archived }
+            dispatchNativeAlertsIfNeeded(list)
         } else {
             val cached = dbHelper.getNotifications()
             _notificationsFlow.value = cached
             _unreadCountFlow.value = cached.count { !it.read && !it.archived }
+        }
+    }
+
+    private suspend fun dispatchNativeAlertsIfNeeded(notifications: List<KinetyNotification>) {
+        if (!sessionManager.notificationsEnabledFlow.first()) return
+        val unread = notifications.filter { !it.read && !it.archived }
+        val seeded = sessionManager.notifiedIdsSeededFlow.first()
+        if (!seeded) {
+            // Seed existing unread IDs on first sync so we don't spam historical alerts
+            sessionManager.markNotifiedIds(unread.map { it.id }, markSeeded = true)
+            return
+        }
+        val alreadyNotified = sessionManager.notifiedIdsFlow.first()
+        val fresh = unread.filter { it.id !in alreadyNotified }
+        if (fresh.isNotEmpty()) {
+            fresh.take(5).forEach { notif ->
+                KinetyNotificationHelper.showNotification(appContext, notif)
+            }
+            sessionManager.markNotifiedIds(fresh.map { it.id }, markSeeded = true)
         }
     }
 

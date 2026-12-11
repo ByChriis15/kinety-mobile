@@ -17,6 +17,19 @@ data class Workspace(
     val plan: String = "free"
 )
 
+data class WorkspaceInvitation(
+    val id: String,
+    val workspaceId: String,
+    val email: String = "",
+    val role: String = "Member",
+    val invitedBy: String = "",
+    val status: String = "pending",
+    val workspaceName: String = "",
+    val invitedByName: String = "",
+    val invitedByEmail: String = "",
+    val createdAt: String = ""
+)
+
 data class KinetyNotification(
     val id: String,
     val type: String,

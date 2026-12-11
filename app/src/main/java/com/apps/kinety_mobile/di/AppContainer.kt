@@ -38,6 +38,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
 
     override val kinetyRepository: KinetyRepository by lazy {
         DefaultKinetyRepository(
+            appContext = appContext,
             dbHelper = databaseHelper,
             sessionManager = sessionManager,
             connectivityMonitor = connectivityMonitor,
