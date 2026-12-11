@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CastConnected
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
@@ -277,6 +278,16 @@ fun MobileSectionsModal(
                         onClick = {
                             onDismiss()
                             onNavigate(Screen.Projects.route)
+                        }
+                    )
+
+                    SectionMenuItem(
+                        icon = Icons.Outlined.CastConnected,
+                        label = "Remote Review",
+                        isActive = currentRoute == Screen.RemoteReview.route,
+                        onClick = {
+                            onDismiss()
+                            onNavigate(Screen.RemoteReview.route)
                         }
                     )
 

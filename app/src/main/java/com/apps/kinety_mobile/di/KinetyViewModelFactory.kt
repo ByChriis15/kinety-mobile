@@ -14,6 +14,8 @@ import com.apps.kinety_mobile.ui.screens.issues.IssueDetailViewModel
 import com.apps.kinety_mobile.ui.screens.issues.UpsertIssueViewModel
 import com.apps.kinety_mobile.ui.screens.projects.ProjectDetailViewModel
 import com.apps.kinety_mobile.ui.screens.projects.ProjectsViewModel
+import com.apps.kinety_mobile.ui.screens.review.LiveReviewSessionViewModel
+import com.apps.kinety_mobile.ui.screens.review.ReviewHubViewModel
 import com.apps.kinety_mobile.ui.screens.settings.SettingsViewModel
 import com.apps.kinety_mobile.ui.screens.splash.SplashViewModel
 
@@ -62,6 +64,17 @@ object KinetyViewModelFactory {
         }
         initializer {
             SettingsViewModel(repository = kinetyApplication().container.kinetyRepository)
+        }
+        initializer {
+            ReviewHubViewModel(repository = kinetyApplication().container.kinetyRepository)
+        }
+        initializer {
+            val container = kinetyApplication().container
+            LiveReviewSessionViewModel(
+                savedStateHandle = createSavedStateHandle(),
+                repository = container.kinetyRepository,
+                rtcClientFactory = container::createRemoteReviewRtcClient
+            )
         }
     }
 }
