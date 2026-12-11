@@ -103,7 +103,7 @@ android {
                 signingConfig = releaseSigning
             }
             optimization {
-                enable = false
+                enable = true
             }
         }
     }
