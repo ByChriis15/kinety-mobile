@@ -1,0 +1,13 @@
+{
+  "name": "kinety-play-console",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "play": "bun run src/cli.ts",
+    "prepare-notes": "bun run src/prepare-notes.ts"
+  },
+  "dependencies": {
+    "googleapis": "^148.0.0"
+  }
+}

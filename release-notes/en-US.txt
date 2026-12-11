@@ -1,0 +1,4 @@
+# Custom Google Play release notes (en-US).
+# Lines starting with '#' are ignored.
+# If this file is left empty (comments only), CI will auto-generate notes
+# from the GitHub Release changelog (max 500 characters).

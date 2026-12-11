@@ -1,0 +1,4 @@
+# Notas de versión personalizadas para Google Play (es-419).
+# Las líneas que empiezan con '#' se ignoran.
+# Si este archivo queda vacío (solo comentarios), el CI generará las notas
+# automáticamente desde el Changelog del GitHub Release (máx. 500 caracteres).
