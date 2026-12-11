@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Refresh
@@ -82,12 +83,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.apps.kinety_mobile.data.model.Issue
+import com.apps.kinety_mobile.data.model.IssueGoal
 import com.apps.kinety_mobile.data.model.IssuePriority
 import com.apps.kinety_mobile.data.model.IssueStatus
 import com.apps.kinety_mobile.data.model.ProjectModule
 import com.apps.kinety_mobile.di.KinetyViewModelFactory
 import com.apps.kinety_mobile.ui.components.AddModuleDialog
 import com.apps.kinety_mobile.ui.components.ConfirmDeleteDialog
+import com.apps.kinety_mobile.ui.components.GoalCard
 import com.apps.kinety_mobile.ui.components.IssueAssigneeAvatar
 import com.apps.kinety_mobile.ui.components.IssueStatusIcon
 import com.apps.kinety_mobile.ui.components.IssueTypeBadge
@@ -95,6 +98,7 @@ import com.apps.kinety_mobile.ui.components.KinetyBackdrop
 import com.apps.kinety_mobile.ui.components.KinetyHeaderIconButton
 import com.apps.kinety_mobile.ui.components.KinetyIssueGroupSection
 import com.apps.kinety_mobile.ui.components.PrioritySignalBadge
+import com.apps.kinety_mobile.ui.components.UpsertGoalDialog
 import com.apps.kinety_mobile.ui.components.parseHexColorOrDefault
 import com.apps.kinety_mobile.ui.theme.LocalKinetyColors
 
@@ -131,11 +135,15 @@ fun ProjectDetailRoute(
         onSelectStatusFilter = viewModel::setStatusFilter,
         onSelectPriorityFilter = viewModel::setPriorityFilter,
         onSelectModuleFilter = viewModel::setModuleFilter,
+        onSelectGoalFilter = viewModel::setGoalFilter,
         onSelectSortMode = viewModel::setSortMode,
         onClearFilters = viewModel::clearAllFilters,
         onToggleStatusCollapse = viewModel::toggleStatusGroupCollapse,
         onIssueClick = onIssueClick,
         onCreateIssueClick = { onCreateIssueClick(uiState.projectId) },
+        onAddGoal = viewModel::addGoal,
+        onUpdateGoal = viewModel::updateGoal,
+        onDeleteGoal = viewModel::deleteGoal,
         onAddModule = viewModel::addModule,
         onDeleteModule = viewModel::deleteModule,
         onDeleteProject = viewModel::deleteProject
@@ -158,16 +166,23 @@ fun ProjectDetailScreen(
     onSelectStatusFilter: (IssueStatus?) -> Unit,
     onSelectPriorityFilter: (IssuePriority?) -> Unit,
     onSelectModuleFilter: (String?) -> Unit,
+    onSelectGoalFilter: (String?, Boolean) -> Unit,
     onSelectSortMode: (ProjectIssueSortMode) -> Unit,
     onClearFilters: () -> Unit,
     onToggleStatusCollapse: (IssueStatus) -> Unit,
     onIssueClick: (String) -> Unit,
     onCreateIssueClick: () -> Unit,
+    onAddGoal: (name: String, description: String, color: String, status: String, targetDate: String?) -> Unit,
+    onUpdateGoal: (goalId: String, name: String, description: String, color: String, status: String, targetDate: String?) -> Unit,
+    onDeleteGoal: (String) -> Unit,
     onAddModule: (name: String, description: String) -> Unit,
     onDeleteModule: (String) -> Unit,
     onDeleteProject: () -> Unit
 ) {
     var showAddModuleDialog by remember { mutableStateOf(false) }
+    var showCreateGoalDialog by remember { mutableStateOf(false) }
+    var goalToEdit by remember { mutableStateOf<IssueGoal?>(null) }
+    var goalToDelete by remember { mutableStateOf<IssueGoal?>(null) }
     var showDeleteProjectDialog by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
@@ -309,11 +324,18 @@ fun ProjectDetailScreen(
                         ) {
                             KinetyHeaderIconButton(
                                 icon = Icons.Default.Add,
-                                contentDescription = if (uiState.selectedTab == 0) "Nueva Issue" else "Nuevo Módulo",
+                                contentDescription = when (uiState.selectedTab) {
+                                    0 -> "Nueva Issue"
+                                    1 -> "Nueva Meta"
+                                    else -> "Nuevo Módulo"
+                                },
                                 isPrimary = true,
                                 onClick = {
-                                    if (uiState.selectedTab == 0) onCreateIssueClick()
-                                    else showAddModuleDialog = true
+                                    when (uiState.selectedTab) {
+                                        0 -> onCreateIssueClick()
+                                        1 -> showCreateGoalDialog = true
+                                        else -> showAddModuleDialog = true
+                                    }
                                 }
                             )
 
@@ -371,7 +393,7 @@ fun ProjectDetailScreen(
                     }
 
                     // ==========================================
-                    // 2. SEGMENTED PILL SECTION BAR (Issues | Módulos)
+                    // 2. SEGMENTED PILL SECTION BAR (Issues | Metas | Módulos)
                     // ==========================================
                     Row(
                         modifier = Modifier
@@ -392,11 +414,19 @@ fun ProjectDetailScreen(
                             modifier = Modifier.weight(1f)
                         )
                         ProjectSectionTabPill(
+                            icon = Icons.Default.Flag,
+                            label = "Metas",
+                            count = uiState.goals.size,
+                            isSelected = uiState.selectedTab == 1,
+                            onClick = { onSelectTab(1) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ProjectSectionTabPill(
                             icon = Icons.Default.Layers,
                             label = "Módulos",
                             count = uiState.modules.size,
-                            isSelected = uiState.selectedTab == 1,
-                            onClick = { onSelectTab(1) },
+                            isSelected = uiState.selectedTab == 2,
+                            onClick = { onSelectTab(2) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -682,6 +712,39 @@ fun ProjectDetailScreen(
                                         status = status,
                                         issues = bucket,
                                         onIssueClick = onIssueClick
+                                    )
+                                }
+                            }
+                        }
+                    } else if (uiState.selectedTab == 1) {
+                        // ==========================================
+                        // GOALS TAB (METAS)
+                        // ==========================================
+                        if (uiState.goals.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(32.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Este proyecto no tiene metas aún.\nToca (+) arriba para crear una meta.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                items(items = uiState.goals, key = { it.id }) { goal ->
+                                    GoalCard(
+                                        goal = goal,
+                                        onFilterIssues = { onSelectGoalFilter(goal.id, true) },
+                                        onEdit = { goalToEdit = goal },
+                                        onDelete = { goalToDelete = goal }
                                     )
                                 }
                             }
@@ -972,6 +1035,42 @@ fun ProjectDetailScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
+    }
+
+    if (showCreateGoalDialog && project != null) {
+        UpsertGoalDialog(
+            initialGoal = null,
+            onSave = { name, desc, color, status, targetDate ->
+                showCreateGoalDialog = false
+                onAddGoal(name, desc, color, status, targetDate)
+            },
+            onDismiss = { showCreateGoalDialog = false }
+        )
+    }
+
+    if (goalToEdit != null) {
+        val target = goalToEdit!!
+        UpsertGoalDialog(
+            initialGoal = target,
+            onSave = { name, desc, color, status, targetDate ->
+                goalToEdit = null
+                onUpdateGoal(target.id, name, desc, color, status, targetDate)
+            },
+            onDismiss = { goalToEdit = null }
+        )
+    }
+
+    if (goalToDelete != null) {
+        val target = goalToDelete!!
+        ConfirmDeleteDialog(
+            title = "Eliminar meta \"${target.name}\"",
+            message = "¿Deseas eliminar esta meta? Las issues vinculadas no se eliminarán.",
+            onConfirm = {
+                goalToDelete = null
+                onDeleteGoal(target.id)
+            },
+            onDismiss = { goalToDelete = null }
+        )
     }
 
     if (showAddModuleDialog && project != null) {

@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.apps.kinety_mobile.data.model.Issue
+import com.apps.kinety_mobile.data.model.IssueGoal
 import com.apps.kinety_mobile.data.model.IssuePriority
 import com.apps.kinety_mobile.data.model.IssueStatus
 import com.apps.kinety_mobile.data.model.Project
@@ -39,6 +40,7 @@ data class ProjectAssigneeOption(
 data class ProjectDetailUiState(
     val projectId: String = "",
     val project: Project? = null,
+    val goals: List<IssueGoal> = emptyList(),
     val modules: List<ProjectModule> = emptyList(),
     val issues: List<Issue> = emptyList(),
     val filteredIssues: List<Issue> = emptyList(),
@@ -54,6 +56,7 @@ data class ProjectDetailUiState(
     val selectedStatusFilter: IssueStatus? = null,
     val selectedPriorityFilter: IssuePriority? = null,
     val selectedModuleId: String? = null,
+    val selectedGoalId: String? = null,
     val sortMode: ProjectIssueSortMode = ProjectIssueSortMode.UPDATED,
     val collapsedStatuses: Set<IssueStatus> = emptySet(),
     val activeFiltersCount: Int = 0
@@ -121,12 +124,14 @@ class ProjectDetailViewModel(
     fun reload() {
         viewModelScope.launch {
             val project = repository.getProjectById(projectId)
+            val goals = repository.getGoalsForProject(projectId)
             val modules = repository.getModulesForProject(projectId)
             val issues = repository.getIssuesForProject(projectId)
             _uiState.update { current ->
                 recomputeDerived(
                     current.copy(
                         project = project ?: current.project,
+                        goals = goals,
                         modules = modules,
                         issues = issues,
                         isLoading = false
@@ -199,6 +204,17 @@ class ProjectDetailViewModel(
         _uiState.update { recomputeDerived(it.copy(selectedModuleId = moduleId)) }
     }
 
+    fun setGoalFilter(goalId: String?, switchToIssuesTab: Boolean = false) {
+        _uiState.update {
+            recomputeDerived(
+                it.copy(
+                    selectedGoalId = goalId,
+                    selectedTab = if (switchToIssuesTab) 0 else it.selectedTab
+                )
+            )
+        }
+    }
+
     fun setSortMode(sortMode: ProjectIssueSortMode) {
         _uiState.update { recomputeDerived(it.copy(sortMode = sortMode)) }
     }
@@ -213,7 +229,8 @@ class ProjectDetailViewModel(
                     selectedAssigneeName = null,
                     selectedStatusFilter = null,
                     selectedPriorityFilter = null,
-                    selectedModuleId = null
+                    selectedModuleId = null,
+                    selectedGoalId = null
                 )
             )
         }
@@ -227,6 +244,46 @@ class ProjectDetailViewModel(
                 current.collapsedStatuses + status
             }
             current.copy(collapsedStatuses = next)
+        }
+    }
+
+    fun addGoal(name: String, description: String, color: String, status: String, targetDate: String?) {
+        val currentProject = _uiState.value.project ?: return
+        viewModelScope.launch {
+            val res = repository.createGoal(currentProject.id, name, description, color, status, targetDate)
+            res.onSuccess {
+                reload()
+                _events.emit(ProjectDetailUiEvent.ShowMessage("Meta creada"))
+            }.onFailure { err ->
+                _events.emit(ProjectDetailUiEvent.ShowMessage(err.message ?: "No se pudo crear la meta"))
+            }
+        }
+    }
+
+    fun updateGoal(goalId: String, name: String, description: String, color: String, status: String, targetDate: String?) {
+        viewModelScope.launch {
+            val res = repository.updateGoal(goalId, name, description, color, status, targetDate)
+            res.onSuccess {
+                reload()
+                _events.emit(ProjectDetailUiEvent.ShowMessage("Meta actualizada"))
+            }.onFailure { err ->
+                _events.emit(ProjectDetailUiEvent.ShowMessage(err.message ?: "No se pudo actualizar la meta"))
+            }
+        }
+    }
+
+    fun deleteGoal(goalId: String) {
+        viewModelScope.launch {
+            val res = repository.deleteGoal(goalId)
+            res.onSuccess {
+                if (_uiState.value.selectedGoalId == goalId) {
+                    setGoalFilter(null)
+                }
+                reload()
+                _events.emit(ProjectDetailUiEvent.ShowMessage("Meta eliminada"))
+            }.onFailure { err ->
+                _events.emit(ProjectDetailUiEvent.ShowMessage(err.message ?: "No se pudo eliminar la meta"))
+            }
         }
     }
 
@@ -289,9 +346,12 @@ class ProjectDetailViewModel(
             val matchesModule = state.selectedModuleId == null ||
                 issue.moduleId == state.selectedModuleId ||
                 issue.modules.any { it.id == state.selectedModuleId }
+            val matchesGoal = state.selectedGoalId == null ||
+                issue.goalId == state.selectedGoalId ||
+                issue.goal?.id == state.selectedGoalId
 
             matchesQuery && matchesMine && matchesUnassigned && matchesAssignee &&
-                matchesStatus && matchesPriority && matchesModule
+                matchesStatus && matchesPriority && matchesModule && matchesGoal
         }
 
         val sorted = when (state.sortMode) {
@@ -315,7 +375,8 @@ class ProjectDetailViewModel(
         val activeFiltersCount = listOfNotNull(
             state.selectedStatusFilter,
             state.selectedPriorityFilter,
-            state.selectedModuleId
+            state.selectedModuleId,
+            state.selectedGoalId
         ).size
 
         return state.copy(
