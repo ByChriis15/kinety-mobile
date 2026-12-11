@@ -1,0 +1,95 @@
+name: Promote / Rollout on Google Play
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Acción a ejecutar en Google Play"
+        required: true
+        type: choice
+        default: promote
+        options:
+          - promote
+          - rollout
+      from_track:
+        description: "Track origen (solo para promote)"
+        required: false
+        type: choice
+        default: alpha
+        options:
+          - alpha
+          - internal
+          - beta
+      to_track:
+        description: "Track destino (promote) o track a actualizar (rollout)"
+        required: true
+        type: choice
+        default: production
+        options:
+          - production
+          - beta
+          - alpha
+      status:
+        description: "Estado deseado del release"
+        required: true
+        type: choice
+        default: completed
+        options:
+          - completed
+          - inProgress
+          - draft
+          - halted
+      fraction:
+        description: "Porcentaje de rollout (solo si status=inProgress, ej. 0.2 = 20%, 0.5 = 50%)"
+        required: false
+        type: string
+        default: ""
+
+jobs:
+  play-release-action:
+    name: Ejecutar ${{ inputs.action }} en Google Play
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Instalar dependencias de tools/play-console
+        working-directory: tools/play-console
+        run: bun install --frozen-lockfile
+
+      - name: Decodificar credenciales de Play Console
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::Falta el secret PLAY_SERVICE_ACCOUNT_JSON"
+            exit 1
+          fi
+          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > play-service-account.json
+
+      - name: Ejecutar acción en Google Play
+        env:
+          PLAY_SERVICE_ACCOUNT: ${{ github.workspace }}/play-service-account.json
+          ACTION: ${{ inputs.action }}
+          FROM_TRACK: ${{ inputs.from_track }}
+          TO_TRACK: ${{ inputs.to_track }}
+          STATUS: ${{ inputs.status }}
+          FRACTION: ${{ inputs.fraction }}
+        run: |
+          cd tools/play-console
+          if [ "$ACTION" = "promote" ]; then
+            ARGS=(promote --from "$FROM_TRACK" --to "$TO_TRACK" --status "$STATUS")
+          else
+            ARGS=(rollout --track "$TO_TRACK" --status "$STATUS")
+          fi
+          if [ -n "$FRACTION" ]; then
+            ARGS+=(--fraction "$FRACTION")
+          fi
+          bun run play "${ARGS[@]}"
+
+      - name: Limpiar credenciales temporales
+        if: always()
+        run: rm -f play-service-account.json

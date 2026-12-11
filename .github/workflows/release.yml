@@ -1,0 +1,228 @@
+name: Release & Deploy to Google Play
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      track:
+        description: "Track destino en Google Play (vacío = variable PLAY_RELEASE_TRACK o alpha)"
+        required: false
+        type: choice
+        default: alpha
+        options:
+          - alpha
+          - internal
+          - beta
+          - production
+      status:
+        description: "Estado del release en Google Play"
+        required: false
+        type: choice
+        default: completed
+        options:
+          - completed
+          - draft
+          - inProgress
+      fraction:
+        description: "Fracción de rollout (solo si status=inProgress, ej. 0.2 para 20%)"
+        required: false
+        type: string
+        default: ""
+      version_code_override:
+        description: "Override manual de versionCode (vacío = automático secuencial desde Play Console)"
+        required: false
+        type: string
+        default: ""
+      dry_run:
+        description: "Validar contra Google Play sin publicar cambios reales"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    name: Release Please
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: Ejecutar Release Please
+        id: release
+        uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  build-and-deploy:
+    name: Compilar AAB y subir a Google Play
+    needs: release-please
+    if: ${{ always() && (needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name || github.ref_name }}
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Instalar dependencias de tools/play-console
+        working-directory: tools/play-console
+        run: bun install --frozen-lockfile
+
+      - name: Decodificar credenciales de firma y Play Console
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Falta el secret KEYSTORE_BASE64"
+            exit 1
+          fi
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::Falta el secret PLAY_SERVICE_ACCOUNT_JSON"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > kinety-upload.jks
+          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > play-service-account.json
+
+      - name: Resolver versión, versionCode secuencial y configuración de track
+        id: config
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RP_VERSION: ${{ needs.release-please.outputs.version }}
+          RP_TAG: ${{ needs.release-please.outputs.tag_name }}
+          INPUT_TRACK: ${{ inputs.track }}
+          INPUT_STATUS: ${{ inputs.status }}
+          INPUT_FRACTION: ${{ inputs.fraction }}
+          INPUT_VC_OVERRIDE: ${{ inputs.version_code_override }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          VAR_TRACK: ${{ vars.PLAY_RELEASE_TRACK }}
+          VAR_STATUS: ${{ vars.PLAY_RELEASE_STATUS }}
+          PLAY_SERVICE_ACCOUNT: ${{ github.workspace }}/play-service-account.json
+        run: |
+          FILE_VERSION_NAME=$(grep -E '^VERSION_NAME=' version.properties | cut -d'=' -f2 | tr -d '[:space:]')
+          FILE_VERSION_CODE=$(grep -E '^VERSION_CODE=' version.properties | cut -d'=' -f2 | tr -d '[:space:]')
+
+          VERSION_NAME="${RP_VERSION:-$FILE_VERSION_NAME}"
+          TAG_NAME="${RP_TAG:-}"
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TRACK="${INPUT_TRACK:-${VAR_TRACK:-alpha}}"
+            STATUS="${INPUT_STATUS:-${VAR_STATUS:-completed}}"
+            FRACTION="${INPUT_FRACTION:-}"
+            DRY_RUN="${INPUT_DRY_RUN:-false}"
+          else
+            TRACK="${VAR_TRACK:-alpha}"
+            STATUS="${VAR_STATUS:-completed}"
+            FRACTION=""
+            DRY_RUN="false"
+          fi
+
+          if [ -n "$INPUT_VC_OVERRIDE" ]; then
+            VERSION_CODE="$INPUT_VC_OVERRIDE"
+          else
+            VERSION_CODE=$(cd tools/play-console && bun run play next-version-code --min "${FILE_VERSION_CODE:-0}" --plain)
+          fi
+
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
+          echo "track=$TRACK" >> "$GITHUB_OUTPUT"
+          echo "status=$STATUS" >> "$GITHUB_OUTPUT"
+          echo "fraction=$FRACTION" >> "$GITHUB_OUTPUT"
+          echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
+
+          echo "Release configurado -> versionName=$VERSION_NAME, versionCode=$VERSION_CODE, track=$TRACK, status=$STATUS, dryRun=$DRY_RUN"
+
+      - name: Preparar notas de versión bilingües (es-419 y en-US)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.config.outputs.tag_name }}
+          VERSION_NAME: ${{ steps.config.outputs.version_name }}
+        run: |
+          if [ -n "$TAG_NAME" ]; then
+            gh release view "$TAG_NAME" --json body --jq '.body' > /tmp/release-body.md || touch /tmp/release-body.md
+          else
+            touch /tmp/release-body.md
+          fi
+
+          cd tools/play-console
+          bun run prepare-notes \
+            --version "$VERSION_NAME" \
+            --body-file /tmp/release-body.md \
+            --langs "es-419,en-US" \
+            --out /tmp/play-notes.json
+
+      - name: Compilar .aab firmado (bundleRelease)
+        env:
+          VERSION_NAME: ${{ steps.config.outputs.version_name }}
+          VERSION_CODE: ${{ steps.config.outputs.version_code }}
+          KEYSTORE_FILE: kinety-upload.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KINETY_API_URL: ${{ secrets.KINETY_API_URL }}
+          CLERK_PUBLISHABLE_KEY: ${{ secrets.CLERK_PUBLISHABLE_KEY }}
+        run: ./gradlew bundleRelease --stacktrace
+
+      - name: Subir .aab y notas de versión a Google Play
+        env:
+          PLAY_SERVICE_ACCOUNT: ${{ github.workspace }}/play-service-account.json
+          TRACK: ${{ steps.config.outputs.track }}
+          STATUS: ${{ steps.config.outputs.status }}
+          FRACTION: ${{ steps.config.outputs.fraction }}
+          DRY_RUN: ${{ steps.config.outputs.dry_run }}
+          VERSION_NAME: ${{ steps.config.outputs.version_name }}
+          VERSION_CODE: ${{ steps.config.outputs.version_code }}
+        run: |
+          cd tools/play-console
+          ARGS=(
+            upload
+            --file "${{ github.workspace }}/app/build/outputs/bundle/release/app-release.aab"
+            --track "$TRACK"
+            --status "$STATUS"
+            --name "${VERSION_CODE} (${VERSION_NAME})"
+            --notes-json /tmp/play-notes.json
+          )
+          if [ -n "$FRACTION" ]; then
+            ARGS+=(--fraction "$FRACTION")
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          bun run play "${ARGS[@]}"
+
+      - name: Adjuntar .aab al GitHub Release
+        if: ${{ steps.config.outputs.tag_name != '' && steps.config.outputs.dry_run != 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.config.outputs.tag_name }}
+          VERSION_NAME: ${{ steps.config.outputs.version_name }}
+          VERSION_CODE: ${{ steps.config.outputs.version_code }}
+        run: |
+          gh release upload "$TAG_NAME" \
+            "app/build/outputs/bundle/release/app-release.aab#kinety-${VERSION_NAME}-vc${VERSION_CODE}.aab" \
+            --clobber
+
+      - name: Limpiar archivos temporales sensibles
+        if: always()
+        run: rm -f kinety-upload.jks play-service-account.json /tmp/play-notes.json /tmp/release-body.md
