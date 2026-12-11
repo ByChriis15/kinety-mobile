@@ -19,6 +19,12 @@ import com.apps.kinety_mobile.data.model.IssueVersion
 import com.apps.kinety_mobile.data.model.KinetyNotification
 import com.apps.kinety_mobile.data.model.Project
 import com.apps.kinety_mobile.data.model.ProjectModule
+import com.apps.kinety_mobile.data.model.ReviewFinalizeResult
+import com.apps.kinety_mobile.data.model.ReviewSession
+import com.apps.kinety_mobile.data.model.ReviewSessionItem
+import com.apps.kinety_mobile.data.model.ReviewSeverity
+import com.apps.kinety_mobile.data.model.ReviewSignalResponse
+import com.apps.kinety_mobile.data.model.ReviewStreamEvent
 import com.apps.kinety_mobile.data.model.User
 import com.apps.kinety_mobile.data.model.Workspace
 import com.apps.kinety_mobile.data.remote.ClerkAuthClient
@@ -28,6 +34,7 @@ import com.apps.kinety_mobile.data.remote.ClerkSessionExpiredException
 import com.apps.kinety_mobile.data.remote.KinetyApiClient
 import com.apps.kinety_mobile.data.remote.KinetyHttpException
 import com.apps.kinety_mobile.data.remote.NetworkConnectivityMonitor
+import com.apps.kinety_mobile.data.remote.RemoteReviewApiClient
 import com.apps.kinety_mobile.ui.theme.AppThemeMode
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -1683,5 +1690,171 @@ class DefaultKinetyRepository(
         executeAuthenticated { token ->
             KinetyApiClient.rateAgentAction(baseUrl, token, actionId, rating)
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Remote Review (Live Collaborative Sessions Web <-> Mobile)
+    // -------------------------------------------------------------------------
+
+    private fun requireActiveWorkspaceId(): String {
+        return _activeWorkspaceFlow.value?.id
+            ?: _workspacesFlow.value.firstOrNull()?.id
+            ?: throw IllegalStateException("Selecciona un workspace primero")
+    }
+
+    override suspend fun listReviewSessions(): Result<List<ReviewSession>> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) {
+            return@withContext Result.failure(IllegalStateException("Inicia sesión con tu servidor Kinety para usar Remote Review"))
+        }
+        val wsId = runCatching { requireActiveWorkspaceId() }.getOrElse { return@withContext Result.failure(it) }
+        executeAuthenticated { token ->
+            RemoteReviewApiClient.listWorkspaceReviewSessions(baseUrl, token, wsId)
+        }
+    }
+
+    override suspend fun getReviewSession(idOrCode: String): Result<ReviewSession> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) {
+            return@withContext Result.failure(IllegalStateException("Inicia sesión con tu servidor Kinety para usar Remote Review"))
+        }
+        val wsId = runCatching { requireActiveWorkspaceId() }.getOrElse { return@withContext Result.failure(it) }
+        executeAuthenticated { token ->
+            RemoteReviewApiClient.getWorkspaceReviewSession(baseUrl, token, wsId, idOrCode)
+        }
+    }
+
+    override suspend fun addReviewSessionItem(
+        sessionId: String,
+        tag: String,
+        selector: String,
+        text: String,
+        htmlSnippet: String,
+        note: String,
+        severity: ReviewSeverity,
+        boundsJson: String?,
+        screenshotPngBytes: ByteArray?
+    ): Result<ReviewSessionItem> = withContext(ioDispatcher) {
+        val wsId = runCatching { requireActiveWorkspaceId() }.getOrElse { return@withContext Result.failure(it) }
+        val authorName = sessionManager.userNameFlow.first()
+        executeAuthenticated { token ->
+            RemoteReviewApiClient.addReviewSessionItem(
+                baseUrl = baseUrl,
+                token = token,
+                workspaceId = wsId,
+                sessionId = sessionId,
+                tag = tag,
+                selector = selector,
+                text = text,
+                htmlSnippet = htmlSnippet,
+                note = note,
+                severity = severity,
+                boundsJson = boundsJson,
+                authorName = authorName,
+                screenshotPngBytes = screenshotPngBytes
+            )
+        }
+    }
+
+    override suspend fun removeReviewSessionItem(sessionId: String, itemId: String): Result<Unit> = withContext(ioDispatcher) {
+        val wsId = runCatching { requireActiveWorkspaceId() }.getOrElse { return@withContext Result.failure(it) }
+        executeAuthenticated { token ->
+            RemoteReviewApiClient.removeReviewSessionItem(baseUrl, token, wsId, sessionId, itemId)
+        }
+    }
+
+    override suspend fun finalizeReviewSession(sessionId: String): Result<ReviewFinalizeResult> = withContext(ioDispatcher) {
+        val wsId = runCatching { requireActiveWorkspaceId() }.getOrElse { return@withContext Result.failure(it) }
+        executeAuthenticated { token ->
+            RemoteReviewApiClient.finalizeReviewSession(baseUrl, token, wsId, sessionId)
+        }
+    }
+
+    override suspend fun sendReviewSessionSignal(
+        sessionId: String,
+        type: String,
+        senderId: String,
+        targetId: String?,
+        payloadJson: String?
+    ): Result<ReviewSignalResponse> = withContext(ioDispatcher) {
+        val wsId = runCatching { requireActiveWorkspaceId() }.getOrElse { return@withContext Result.failure(it) }
+        val authorName = sessionManager.userNameFlow.first()
+        val payloadObj = payloadJson?.takeIf { it.isNotBlank() }?.let {
+            runCatching { JSONObject(it) }.getOrNull()
+        }
+        executeAuthenticated { token ->
+            RemoteReviewApiClient.sendReviewSignal(
+                baseUrl = baseUrl,
+                token = token,
+                workspaceId = wsId,
+                sessionId = sessionId,
+                type = type,
+                senderId = senderId,
+                targetId = targetId,
+                name = authorName,
+                payload = payloadObj
+            )
+        }
+    }
+
+    override suspend fun streamReviewSession(
+        sessionId: String,
+        peerId: String,
+        onEvent: (ReviewStreamEvent) -> Unit
+    ) = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext
+        val wsId = runCatching { requireActiveWorkspaceId() }.getOrNull() ?: return@withContext
+        val token = getActiveBearerToken(forceRefresh = false) ?: return@withContext
+        try {
+            RemoteReviewApiClient.streamReviewSession(
+                baseUrl = baseUrl,
+                token = token,
+                workspaceId = wsId,
+                sessionId = sessionId,
+                peerId = peerId,
+                onEvent = onEvent
+            )
+        } catch (e: KinetyHttpException) {
+            if (e.code == 401) {
+                val refreshed = getActiveBearerToken(forceRefresh = true) ?: throw e
+                RemoteReviewApiClient.streamReviewSession(
+                    baseUrl = baseUrl,
+                    token = refreshed,
+                    workspaceId = wsId,
+                    sessionId = sessionId,
+                    peerId = peerId,
+                    onEvent = onEvent
+                )
+            } else {
+                throw e
+            }
+        }
+    }
+
+    override suspend fun downloadReviewItemScreenshot(sessionId: String, itemId: String): Result<ByteArray> = withContext(ioDispatcher) {
+        val wsId = runCatching { requireActiveWorkspaceId() }.getOrElse { return@withContext Result.failure(it) }
+        executeAuthenticated { token ->
+            RemoteReviewApiClient.downloadItemScreenshot(baseUrl, token, wsId, sessionId, itemId)
+        }
+    }
+
+    override suspend fun promoteReviewTicketToIssue(
+        appId: String,
+        ticketId: String,
+        projectId: String,
+        priority: String?
+    ): Result<Pair<String, String>> = withContext(ioDispatcher) {
+        val result = executeAuthenticated { token ->
+            RemoteReviewApiClient.promoteTicketToIssue(
+                baseUrl = baseUrl,
+                token = token,
+                appId = appId,
+                ticketId = ticketId,
+                projectId = projectId,
+                priority = priority
+            )
+        }
+        if (result.isSuccess) {
+            refreshIssues()
+        }
+        result
     }
 }

@@ -15,6 +15,12 @@ import com.apps.kinety_mobile.data.model.IssueVersion
 import com.apps.kinety_mobile.data.model.KinetyNotification
 import com.apps.kinety_mobile.data.model.Project
 import com.apps.kinety_mobile.data.model.ProjectModule
+import com.apps.kinety_mobile.data.model.ReviewFinalizeResult
+import com.apps.kinety_mobile.data.model.ReviewSession
+import com.apps.kinety_mobile.data.model.ReviewSessionItem
+import com.apps.kinety_mobile.data.model.ReviewSeverity
+import com.apps.kinety_mobile.data.model.ReviewSignalResponse
+import com.apps.kinety_mobile.data.model.ReviewStreamEvent
 import com.apps.kinety_mobile.data.model.User
 import com.apps.kinety_mobile.data.model.Workspace
 import com.apps.kinety_mobile.data.remote.ClerkAuthOutcome
@@ -183,4 +189,40 @@ interface KinetyRepository {
     suspend fun cancelCarionAction(actionId: String): Result<AIAction>
     suspend fun restoreCarionAction(actionId: String): Result<AIAction>
     suspend fun rateCarionAction(actionId: String, rating: Int): Result<Unit>
+
+    // Remote Review (Live Collaborative Sessions Web <-> Mobile)
+    suspend fun listReviewSessions(): Result<List<ReviewSession>>
+    suspend fun getReviewSession(idOrCode: String): Result<ReviewSession>
+    suspend fun addReviewSessionItem(
+        sessionId: String,
+        tag: String,
+        selector: String,
+        text: String,
+        htmlSnippet: String,
+        note: String,
+        severity: ReviewSeverity,
+        boundsJson: String? = null,
+        screenshotPngBytes: ByteArray? = null
+    ): Result<ReviewSessionItem>
+    suspend fun removeReviewSessionItem(sessionId: String, itemId: String): Result<Unit>
+    suspend fun finalizeReviewSession(sessionId: String): Result<ReviewFinalizeResult>
+    suspend fun sendReviewSessionSignal(
+        sessionId: String,
+        type: String,
+        senderId: String,
+        targetId: String? = null,
+        payloadJson: String? = null
+    ): Result<ReviewSignalResponse>
+    suspend fun streamReviewSession(
+        sessionId: String,
+        peerId: String,
+        onEvent: (ReviewStreamEvent) -> Unit
+    )
+    suspend fun downloadReviewItemScreenshot(sessionId: String, itemId: String): Result<ByteArray>
+    suspend fun promoteReviewTicketToIssue(
+        appId: String,
+        ticketId: String,
+        projectId: String,
+        priority: String? = null
+    ): Result<Pair<String, String>>
 }

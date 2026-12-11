@@ -20,4 +20,8 @@ sealed class Screen(val route: String) {
         }
     }
     object Settings : Screen("settings")
+    object RemoteReview : Screen("remote_review")
+    object LiveReviewSession : Screen("live_review/{sessionId}") {
+        fun createRoute(sessionId: String) = "live_review/$sessionId"
+    }
 }
