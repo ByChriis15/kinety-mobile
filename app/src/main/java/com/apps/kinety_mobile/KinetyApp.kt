@@ -1,15 +1,29 @@
 package com.apps.kinety_mobile
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.apps.kinety_mobile.notifications.KinetyNotificationHelper
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,8 +38,10 @@ import com.apps.kinety_mobile.di.KinetyViewModelFactory
 import com.apps.kinety_mobile.ui.MainUiEvent
 import com.apps.kinety_mobile.ui.MainViewModel
 import com.apps.kinety_mobile.ui.components.CarionDrawer
+import com.apps.kinety_mobile.ui.components.CreateWorkspaceDialog
 import com.apps.kinety_mobile.ui.components.KinetyBottomNav
 import com.apps.kinety_mobile.ui.components.MobileSectionsModal
+import com.apps.kinety_mobile.ui.components.WorkspaceInvitationBanner
 import com.apps.kinety_mobile.ui.navigation.Screen
 import com.apps.kinety_mobile.ui.screens.auth.AuthRoute
 import com.apps.kinety_mobile.ui.screens.feed.FeedRoute
@@ -52,9 +68,56 @@ fun KinetyApp() {
         mainViewModel.onAppPaused()
     }
 
+    val context = LocalContext.current
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
+    val globalSnackbarHostState = remember { SnackbarHostState() }
+    val pendingDeepLink by DeepLinkBus.pending.collectAsStateWithLifecycle()
+    var askedNotificationPermission by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    // Request POST_NOTIFICATIONS runtime permission once on Android 13+ after login
+    LaunchedEffect(uiState.isLoggedIn) {
+        if (uiState.isLoggedIn &&
+            !askedNotificationPermission &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !KinetyNotificationHelper.hasNotificationPermission(context)
+        ) {
+            askedNotificationPermission = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // Handle deep links from notification taps or kinety:// URIs once logged in
+    LaunchedEffect(uiState.isLoggedIn, pendingDeepLink, currentRoute) {
+        val link = pendingDeepLink ?: return@LaunchedEffect
+        if (!uiState.isLoggedIn) return@LaunchedEffect
+        if (currentRoute == null || currentRoute == Screen.Splash.route || currentRoute == Screen.Auth.route) {
+            return@LaunchedEffect
+        }
+        DeepLinkBus.consume()
+        if (!link.notificationId.isNullOrBlank()) {
+            mainViewModel.markNotificationRead(link.notificationId)
+        }
+        when {
+            !link.issueId.isNullOrBlank() -> {
+                navController.navigate(Screen.IssueDetail.createRoute(link.issueId))
+            }
+            link.openInbox -> {
+                if (currentRoute != Screen.Inbox.route) {
+                    navController.navigate(Screen.Inbox.route) {
+                        popUpTo(Screen.Feed.route) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            }
+        }
+    }
 
     // Keep Carion AI aware of what screen/project/issue the user is currently viewing
     LaunchedEffect(navBackStackEntry) {
@@ -84,6 +147,9 @@ fun KinetyApp() {
                     navController.navigate(Screen.Auth.route) {
                         popUpTo(0) { inclusive = true }
                     }
+                }
+                is MainUiEvent.ShowMessage -> {
+                    globalSnackbarHostState.showSnackbar(event.message)
                 }
             }
         }
@@ -251,6 +317,17 @@ fun KinetyApp() {
                 }
             }
 
+            // Floating Workspace Invitations Banner (mirrors Kinety Web's InvitationBanner)
+            if (showBottomBar && uiState.pendingInvitations.isNotEmpty()) {
+                WorkspaceInvitationBanner(
+                    invitations = uiState.pendingInvitations,
+                    processingInvitationId = uiState.processingInvitationId,
+                    onAccept = mainViewModel::acceptInvitation,
+                    onReject = mainViewModel::rejectInvitation,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            }
+
             // Floating Sections Popover Menu + Workspace Switcher (Stateless child)
             if (showBottomBar) {
                 MobileSectionsModal(
@@ -262,6 +339,7 @@ fun KinetyApp() {
                     myIssuesCount = uiState.myActiveIssuesCount,
                     onDismiss = mainViewModel::closeSections,
                     onSwitchWorkspace = mainViewModel::switchWorkspace,
+                    onCreateWorkspace = mainViewModel::openCreateWorkspace,
                     onNavigate = { route -> navigateTopLevel(route) },
                     onNewIssue = { navController.navigate(Screen.UpsertIssue.createRoute()) },
                     onOpenCarion = mainViewModel::openCarion,
@@ -324,6 +402,32 @@ fun KinetyApp() {
                     onDismiss = mainViewModel::closeCarion
                 )
             }
+
+            // Create Workspace Dialog (manual trigger OR required onboarding when 0 workspaces & 0 invitations)
+            val needsWorkspace = showBottomBar &&
+                uiState.isLoggedIn &&
+                uiState.initialWorkspaceSyncDone &&
+                uiState.workspaces.isEmpty() &&
+                uiState.pendingInvitations.isEmpty()
+
+            if (uiState.isCreateWorkspaceOpen || needsWorkspace) {
+                CreateWorkspaceDialog(
+                    required = needsWorkspace,
+                    isLoading = uiState.isCreatingWorkspace,
+                    errorMessage = uiState.createWorkspaceError,
+                    onCreate = mainViewModel::createWorkspace,
+                    onDismiss = mainViewModel::closeCreateWorkspace
+                )
+            }
+
+            // Global feedback Snackbar above the floating bottom bar
+            SnackbarHost(
+                hostState = globalSnackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = if (showBottomBar) 82.dp else 16.dp, start = 14.dp, end = 14.dp)
+            )
         }
     }
 }
