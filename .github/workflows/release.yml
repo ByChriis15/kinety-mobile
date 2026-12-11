@@ -182,7 +182,9 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KINETY_API_URL: ${{ secrets.KINETY_API_URL }}
           CLERK_PUBLISHABLE_KEY: ${{ secrets.CLERK_PUBLISHABLE_KEY }}
-        run: ./gradlew bundleRelease assembleRelease --stacktrace
+        run: |
+          chmod +x gradlew
+          ./gradlew bundleRelease assembleRelease --stacktrace
 
       - name: Subir .aab y notas de versión a Google Play
         env:

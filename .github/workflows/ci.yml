@@ -39,4 +39,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Ejecutar tests unitarios y compilar Debug
-        run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug --stacktrace
