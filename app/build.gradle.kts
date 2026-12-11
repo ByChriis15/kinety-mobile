@@ -31,6 +31,24 @@ val keystoreProps = Properties().apply {
     val file = rootProject.file("keystore.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
+val versionProps = Properties().apply {
+    val file = rootProject.file("version.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+val appVersionName: String = (
+    providers.gradleProperty("versionName").orNull
+        ?: System.getenv("VERSION_NAME")
+        ?: versionProps.getProperty("VERSION_NAME")
+        ?: "1.0.0"
+).trim()
+
+val appVersionCode: Int = (
+    providers.gradleProperty("versionCode").orNull
+        ?: System.getenv("VERSION_CODE")
+        ?: versionProps.getProperty("VERSION_CODE")
+        ?: "1"
+).trim().toInt()
 
 fun resolveSigningProp(propKey: String, envKey: String): String {
     return (keystoreProps.getProperty(propKey)
@@ -58,8 +76,8 @@ android {
         applicationId = "com.seally.kinety"
         minSdk = 31
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "KINETY_API_URL", "\"$kinetyApiUrl\"")
