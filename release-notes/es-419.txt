@@ -1,4 +1,4 @@
-# Notas de versión personalizadas para Google Play (es-419).
-# Las líneas que empiezan con '#' se ignoran.
-# Si este archivo queda vacío (solo comentarios), el CI generará las notas
-# automáticamente desde el Changelog del GitHub Release (máx. 500 caracteres).
+Novedades en Kinety 1.3.0:
+• Nueva función de Revisión Remota en vivo: visualiza pantallas en tiempo real mediante WebRTC directamente desde el móvil.
+• Anotaciones sobre lienzo (canvas) y promoción en lote de hallazgos a issues.
+• Mejoras de estabilidad y rendimiento para evitar bloqueos en sesiones en vivo.
