@@ -1646,9 +1646,11 @@ class DefaultKinetyRepository(
         val alreadyNotified = sessionManager.notifiedIdsFlow.first()
         val fresh = unread.filter { it.id !in alreadyNotified }
         if (fresh.isNotEmpty()) {
-            fresh.take(5).forEach { notif ->
-                KinetyNotificationHelper.showNotification(appContext, notif)
-            }
+            fresh.filter { KinetyNotificationHelper.shouldPushAlert(it) }
+                .take(5)
+                .forEach { notif ->
+                    KinetyNotificationHelper.showNotification(appContext, notif)
+                }
             sessionManager.markNotifiedIds(fresh.map { it.id }, markSeeded = true)
         }
     }

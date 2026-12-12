@@ -80,14 +80,25 @@ object KinetyNotificationHelper {
         return true
     }
 
+    /**
+     * Returns true when a notification should trigger a native Android push alert.
+     * Self-initiated Carion agent action logs ('agent') stay silent in the inbox.
+     */
+    fun shouldPushAlert(notification: KinetyNotification): Boolean {
+        if (notification.type.equals("agent", ignoreCase = true)) return false
+        return true
+    }
+
     fun showNotification(context: Context, notification: KinetyNotification): Boolean {
         if (!hasNotificationPermission(context)) return false
+        if (!shouldPushAlert(notification)) return false
         ensureChannels(context)
 
         val channelId = when {
             notification.type.contains("invitation", ignoreCase = true) -> CHANNEL_INVITATIONS
             !notification.issueId.isNullOrBlank() ||
                 notification.type.contains("issue", ignoreCase = true) ||
+                notification.type.contains("assignment", ignoreCase = true) ||
                 notification.type.contains("mention", ignoreCase = true) ||
                 notification.type.contains("comment", ignoreCase = true) -> CHANNEL_ISSUES
             else -> CHANNEL_GENERAL
@@ -107,8 +118,26 @@ object KinetyNotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = notification.title.ifBlank { "Nueva actividad en Kinety" }
-        val detail = notification.detail.ifBlank { "Toca para ver los detalles en Kinety." }
+        val (title, detail) = if (notification.type.equals("ticket", ignoreCase = true)) {
+            val eventTitle = buildString {
+                append(notification.detail.ifBlank { "Actualización de ticket" })
+                if (!notification.appName.isNullOrBlank()) {
+                    append(" · ")
+                    append(notification.appName)
+                }
+            }
+            val ticketBody = buildString {
+                if (notification.occurrences > 1) {
+                    append("(${notification.occurrences}×) ")
+                }
+                append(notification.title.ifBlank { "Toca para ver los detalles en Kinety." })
+            }
+            eventTitle to ticketBody
+        } else {
+            val t = notification.title.ifBlank { "Nueva actividad en Kinety" }
+            val d = notification.detail.ifBlank { "Toca para ver los detalles en Kinety." }
+            t to d
+        }
 
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
