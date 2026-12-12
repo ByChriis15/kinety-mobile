@@ -39,7 +39,9 @@ data class KinetyNotification(
     val workspaceId: String? = null,
     val read: Boolean = false,
     val archived: Boolean = false,
-    val createdAt: String = ""
+    val createdAt: String = "",
+    val appName: String? = null,
+    val occurrences: Int = 1
 )
 
 data class AgentChat(

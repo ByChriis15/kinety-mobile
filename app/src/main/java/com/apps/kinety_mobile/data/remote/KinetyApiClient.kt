@@ -817,6 +817,8 @@ object KinetyApiClient {
             buildList {
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
+                    val meta = o.optJSONObject("metadata")
+                    val appName = meta?.optString("app_name")?.takeIf { it.isNotBlank() && it != "null" }
                     add(
                         KinetyNotification(
                             id = o.optString("id"),
@@ -827,7 +829,9 @@ object KinetyApiClient {
                             workspaceId = o.optString("workspace_id").takeIf { it.isNotBlank() && it != "null" },
                             read = o.optBoolean("read", false),
                             archived = o.optBoolean("archived", false),
-                            createdAt = o.optString("created_at", "")
+                            createdAt = o.optString("created_at", ""),
+                            appName = appName,
+                            occurrences = o.optInt("occurrences", 1).coerceAtLeast(1)
                         )
                     )
                 }
