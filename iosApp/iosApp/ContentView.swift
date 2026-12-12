@@ -1,0 +1,15 @@
+import SwiftUI
+import UIKit
+import Shared
+
+/// Muestra la app de Compose Multiplatform (código compartido con Android).
+struct ContentView: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UIViewController {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let apiUrl = info["KinetyApiUrl"] as? String ?? ""
+        let clerkKey = info["ClerkPublishableKey"] as? String ?? ""
+        return MainViewControllerKt.MainViewController(apiUrl: apiUrl, clerkPublishableKey: clerkKey)
+    }
+
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+}

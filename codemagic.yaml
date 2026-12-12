@@ -1,0 +1,94 @@
+# Compilación de Kinety iOS en Codemagic y envío a TestFlight (solo pruebas internas).
+#
+# Requisitos en Codemagic (una sola vez, ver docs/ios_publicacion.md):
+#   - Team integrations → Developer Portal: clave de App Store Connect API "IPER Codemagic" (es de la cuenta, sirve para todas las apps).
+#   - Environment variables de la app:
+#       grupo "ios_signing": CERTIFICATE_PRIVATE_KEY (secreta), la misma clave RSA de IPER.
+#       grupo "kinety_env":  KINETY_API_URL y CLERK_PUBLISHABLE_KEY (secretas), los mismos valores que usa Android.
+# La firma es automática: el certificado y el perfil se crean o se bajan de Apple en cada build.
+#
+# Se dispara con cada push a la rama feat/ios-kmp o con "Start new build". No con main:
+# main publica en Google Play con GitHub Actions y no conviene gastar minutos de macOS en cada push.
+
+workflows:
+  ios-testflight:
+    name: iOS → TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    integrations:
+      app_store_connect: IPER Codemagic
+    environment:
+      groups:
+        - ios_signing
+        - kinety_env
+      vars:
+        BUNDLE_ID: com.seally.kinety
+        XCODE_PROJECT: iosApp/iosApp.xcodeproj
+        XCODE_SCHEME: iosApp
+      java: 21
+      xcode: latest
+    cache:
+      cache_paths:
+        - $HOME/.gradle/caches
+        - $HOME/.konan
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: feat/ios-kmp
+          include: true
+      cancel_previous_builds: true
+    scripts:
+      - name: Comprobar variables de Kinety
+        script: |
+          if [ -z "$KINETY_API_URL" ] || [ -z "$CLERK_PUBLISHABLE_KEY" ]; then
+            echo "Faltan KINETY_API_URL o CLERK_PUBLISHABLE_KEY en el grupo kinety_env de Codemagic."
+            exit 1
+          fi
+      - name: Servidor y Clerk en el Info.plist
+        script: |
+          PLIST=iosApp/iosApp/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :KinetyApiUrl ${KINETY_API_URL%/}" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :ClerkPublishableKey $CLERK_PUBLISHABLE_KEY" "$PLIST"
+      - name: Versión de Android y número de build
+        script: |
+          VERSION_NAME=$(grep '^VERSION_NAME=' version.properties | cut -d= -f2)
+          cd iosApp
+          sed -i '' "s/MARKETING_VERSION: \".*\"/MARKETING_VERSION: \"$VERSION_NAME\"/" project.yml
+          sed -i '' "s/CURRENT_PROJECT_VERSION: \".*\"/CURRENT_PROJECT_VERSION: \"$BUILD_NUMBER\"/" project.yml
+      - name: Generar el proyecto de Xcode
+        script: |
+          brew install xcodegen
+          cd iosApp && xcodegen generate
+      - name: Preparar Gradle
+        script: |
+          chmod +x gradlew
+          ./gradlew --version
+      - name: Llavero para la firma
+        script: keychain initialize
+      - name: Certificado y perfil desde Apple
+        script: |
+          app-store-connect fetch-signing-files "$BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --create
+      - name: Certificado al llavero
+        script: keychain add-certificates
+      - name: Perfiles en el proyecto de Xcode
+        script: |
+          xcode-project use-profiles \
+            --project "$XCODE_PROJECT" \
+            --custom-export-options='{"testFlightInternalTestingOnly": true}'
+      - name: Compilar IPA
+        script: |
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME" \
+            --config Release
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        # Las pruebas internas no pasan por revisión: la build aparece sola en TestFlight para el equipo.
+        submit_to_testflight: false
