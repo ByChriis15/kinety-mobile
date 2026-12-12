@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.5.0](https://github.com/ByChriis15/kinety-mobile/compare/v1.4.1...v1.5.0) (2026-12-12)
+
+
+### Features
+
+* **notifications:** parse ticket app name and occurrence metadata ([e98942b](https://github.com/ByChriis15/kinety-mobile/commit/e98942bb14e6501bcf3e504fda0abbf28818b85f))
+
+
+### Bug Fixes
+
+* **notifications:** silence self-initiated agent alerts and format ticket notifications ([fd38505](https://github.com/ByChriis15/kinety-mobile/commit/fd3850535e3163c6697ffe5a894095b52ae8ae8b))
+
 ## [1.4.1](https://github.com/ByChriis15/kinety-mobile/compare/v1.4.0...v1.4.1) (2026-12-12)
 
 
