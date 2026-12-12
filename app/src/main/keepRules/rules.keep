@@ -4,6 +4,13 @@
 # For more details, see
 #   https://d.android.com/r/tools/r8/keep-rules
 
+# Keep no-arg constructors on RoomDatabase implementations (e.g. WorkManager's
+# androidx.work.impl.WorkDatabase_Impl). room-runtime:2.6.1's consumer rules omit
+# <init>(), which R8 full mode strips and causes NoSuchMethodException on startup.
+-keepclassmembers class * extends androidx.room.RoomDatabase {
+    <init>();
+}
+
 # If your project uses WebView with JS, uncomment the following
 # and specify the fully qualified class name to the JavaScript interface
 # class:
