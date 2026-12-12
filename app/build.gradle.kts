@@ -127,14 +127,8 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     
-    // Kinety Mobile Stack
-    implementation("androidx.navigation:navigation-compose:2.8.7")
-    implementation("androidx.compose.material:material-icons-extended:1.7.8")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-    implementation("androidx.datastore:datastore-preferences:1.1.2")
-    implementation("com.google.code.gson:gson:2.11.0")
-    implementation("io.getstream:stream-webrtc-android:1.3.10")
+    // Kinety Mobile: código compartido con iOS (Kotlin Multiplatform)
+    implementation(project(":shared"))
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

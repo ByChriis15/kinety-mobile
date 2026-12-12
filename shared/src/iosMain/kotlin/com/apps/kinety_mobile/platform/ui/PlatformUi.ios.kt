@@ -1,0 +1,96 @@
+package com.apps.kinety_mobile.platform.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import com.apps.kinety_mobile.OAuthCallbackBus
+import io.github.vinceglb.filekit.PlatformFile
+import io.github.vinceglb.filekit.dialogs.FileKitType
+import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
+import io.github.vinceglb.filekit.name
+import io.github.vinceglb.filekit.readBytes
+import kotlinx.coroutines.launch
+import platform.AuthenticationServices.ASPresentationAnchor
+import platform.AuthenticationServices.ASWebAuthenticationPresentationContextProvidingProtocol
+import platform.AuthenticationServices.ASWebAuthenticationSession
+import platform.Foundation.NSURL
+import platform.UIKit.UIApplication
+import platform.UIKit.UIUserInterfaceStyle
+import platform.UIKit.UIWindow
+import platform.darwin.NSObject
+
+@Composable
+actual fun SystemBarsEffect(isDark: Boolean) {
+    SideEffect {
+        // La barra de estado de iOS toma el estilo de la ventana: texto claro sobre tema oscuro y al revés.
+        val style = if (isDark) UIUserInterfaceStyle.UIUserInterfaceStyleDark else UIUserInterfaceStyle.UIUserInterfaceStyleLight
+        @Suppress("DEPRECATION")
+        UIApplication.sharedApplication.windows.forEach { (it as? UIWindow)?.overrideUserInterfaceStyle = style }
+    }
+}
+
+private class AuthPresentationProvider : NSObject(), ASWebAuthenticationPresentationContextProvidingProtocol {
+    override fun presentationAnchorForWebAuthenticationSession(session: ASWebAuthenticationSession): ASPresentationAnchor {
+        @Suppress("DEPRECATION")
+        return UIApplication.sharedApplication.keyWindow ?: UIWindow()
+    }
+}
+
+/** Mantiene viva la sesión mientras el usuario inicia sesión en la hoja de Safari. */
+private object AuthSessionHolder {
+    val provider = AuthPresentationProvider()
+    var session: ASWebAuthenticationSession? = null
+}
+
+@Composable
+actual fun rememberExternalAuthLauncher(): (url: String) -> Unit = remember {
+    { url: String ->
+        val nsUrl = NSURL.URLWithString(url)
+        if (nsUrl != null) {
+            val session = ASWebAuthenticationSession(nsUrl, OAuthCallbackBus.CALLBACK_SCHEME) { callbackUrl, _ ->
+                callbackUrl?.absoluteString?.let { OAuthCallbackBus.emit(it) }
+                AuthSessionHolder.session = null
+            }
+            session.presentationContextProvider = AuthSessionHolder.provider
+            session.prefersEphemeralWebBrowserSession = false
+            AuthSessionHolder.session = session
+            session.start()
+        }
+    }
+}
+
+private val MIME_BY_EXTENSION = mapOf(
+    "jpg" to "image/jpeg", "jpeg" to "image/jpeg", "png" to "image/png", "gif" to "image/gif",
+    "webp" to "image/webp", "heic" to "image/heic", "heif" to "image/heif", "pdf" to "application/pdf",
+    "txt" to "text/plain", "csv" to "text/csv", "json" to "application/json", "zip" to "application/zip",
+    "mp4" to "video/mp4", "mov" to "video/quicktime", "doc" to "application/msword",
+    "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xls" to "application/vnd.ms-excel",
+    "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+)
+
+private fun mimeTypeFor(name: String, imagesOnly: Boolean): String {
+    val ext = name.substringAfterLast('.', "").lowercase()
+    return MIME_BY_EXTENSION[ext] ?: if (imagesOnly) "image/jpeg" else "application/octet-stream"
+}
+
+@Composable
+actual fun rememberFilePicker(imagesOnly: Boolean, onPicked: (PickedFile?) -> Unit): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val launcher = rememberFilePickerLauncher(
+        type = if (imagesOnly) FileKitType.Image else FileKitType.File()
+    ) { file: PlatformFile? ->
+        if (file == null) {
+            onPicked(null)
+        } else {
+            scope.launch {
+                val picked = runCatching {
+                    PickedFile(file.name, mimeTypeFor(file.name, imagesOnly), file.readBytes())
+                }.getOrNull()
+                onPicked(picked)
+            }
+        }
+    }
+    return remember(launcher) { { launcher.launch() } }
+}
