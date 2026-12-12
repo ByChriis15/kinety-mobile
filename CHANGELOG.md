@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1](https://github.com/ByChriis15/kinety-mobile/compare/v1.4.0...v1.4.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **build:** keep RoomDatabase constructors under R8 full mode ([e2f9d01](https://github.com/ByChriis15/kinety-mobile/commit/e2f9d01fd2ee355da778616001822001f7ca46b8))
+
 ## [1.4.0](https://github.com/ByChriis15/kinety-mobile/compare/v1.3.0...v1.4.0) (2026-12-11)
 
 
