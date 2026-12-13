@@ -1,5 +1,7 @@
 package com.apps.kinety_mobile.ui.screens.inbox
 
+import com.apps.kinety_mobile.ui.components.FloatingBarScreenInsets
+import com.apps.kinety_mobile.ui.components.floatingBarBottomPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -109,7 +111,8 @@ fun InboxScreen(
     KinetyBackdrop {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
-            containerColor = Color.Transparent
+            containerColor = Color.Transparent,
+            contentWindowInsets = FloatingBarScreenInsets
         ) { padding ->
             Column(
                 modifier = Modifier
@@ -243,7 +246,7 @@ fun InboxScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         LazyColumn(
-                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 104.dp),
+                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = floatingBarBottomPadding()),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {

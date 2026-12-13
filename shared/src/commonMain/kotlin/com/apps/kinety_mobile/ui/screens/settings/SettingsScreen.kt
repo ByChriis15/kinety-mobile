@@ -1,5 +1,7 @@
 package com.apps.kinety_mobile.ui.screens.settings
 
+import com.apps.kinety_mobile.ui.components.FloatingBarScreenInsets
+import com.apps.kinety_mobile.ui.components.floatingBarBottomPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -102,7 +104,8 @@ fun SettingsScreen(
     KinetyBackdrop {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
-            containerColor = Color.Transparent
+            containerColor = Color.Transparent,
+            contentWindowInsets = FloatingBarScreenInsets
         ) { padding ->
             Column(
                 modifier = Modifier
@@ -342,7 +345,7 @@ fun SettingsScreen(
                     Text("Cerrar Sesión", color = MaterialTheme.colorScheme.onError, fontWeight = FontWeight.Bold)
                 }
 
-                Spacer(modifier = Modifier.height(88.dp))
+                Spacer(modifier = Modifier.height(floatingBarBottomPadding(88.dp)))
             }
         }
     }

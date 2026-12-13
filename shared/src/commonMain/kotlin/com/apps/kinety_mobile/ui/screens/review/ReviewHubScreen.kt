@@ -1,5 +1,7 @@
 package com.apps.kinety_mobile.ui.screens.review
 
+import com.apps.kinety_mobile.ui.components.FloatingBarScreenInsets
+import com.apps.kinety_mobile.ui.components.floatingBarBottomPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -105,13 +106,13 @@ fun ReviewHubScreen(
     KinetyBackdrop {
         Scaffold(
             containerColor = Color.Transparent,
-            snackbarHost = { SnackbarHost(snackbarHostState) }
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            contentWindowInsets = FloatingBarScreenInsets
         ) { innerPadding ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .padding(bottom = innerPadding.calculateBottomPadding())
+                    .padding(innerPadding)
             ) {
                 // Header
                 Row(
@@ -147,7 +148,7 @@ fun ReviewHubScreen(
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 104.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = floatingBarBottomPadding()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // Quick Join by Code Card

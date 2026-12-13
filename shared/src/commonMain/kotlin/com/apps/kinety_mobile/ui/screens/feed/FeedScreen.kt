@@ -1,5 +1,7 @@
 package com.apps.kinety_mobile.ui.screens.feed
 
+import com.apps.kinety_mobile.ui.components.FloatingBarScreenInsets
+import com.apps.kinety_mobile.ui.components.floatingBarBottomPadding
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -153,7 +155,8 @@ fun FeedScreen(
     KinetyBackdrop {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
-            containerColor = Color.Transparent
+            containerColor = Color.Transparent,
+            contentWindowInsets = FloatingBarScreenInsets
         ) { padding ->
             Column(
                 modifier = Modifier
@@ -445,7 +448,7 @@ fun FeedScreen(
                                 start = 16.dp,
                                 end = 16.dp,
                                 top = 6.dp,
-                                bottom = 108.dp
+                                bottom = floatingBarBottomPadding(108.dp)
                             ),
                             verticalArrangement = Arrangement.spacedBy(if (uiState.isCompactView) 14.dp else 10.dp),
                             modifier = Modifier.fillMaxSize()

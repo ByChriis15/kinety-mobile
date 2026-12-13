@@ -1,5 +1,7 @@
 package com.apps.kinety_mobile.ui.screens.projects
 
+import com.apps.kinety_mobile.ui.components.FloatingBarScreenInsets
+import com.apps.kinety_mobile.ui.components.floatingBarBottomPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,7 +88,8 @@ fun ProjectsScreen(
     KinetyBackdrop {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
-            containerColor = Color.Transparent
+            containerColor = Color.Transparent,
+            contentWindowInsets = FloatingBarScreenInsets
         ) { padding ->
             Column(
                 modifier = Modifier
@@ -223,7 +226,7 @@ fun ProjectsScreen(
                     }
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 108.dp),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = floatingBarBottomPadding(108.dp)),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
