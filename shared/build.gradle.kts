@@ -21,6 +21,8 @@ kotlin {
             linkerOpts("-framework", "Network")
             // Nombres de funciones en las trazas de error de las versiones de prueba.
             freeCompilerArgs += "-Xadd-light-debug=enable"
+            // Si dos librerías quedan con versiones incompatibles, falla el build en vez de cerrarse la app.
+            freeCompilerArgs += "-Xpartial-linkage-loglevel=ERROR"
         }
     }
 
