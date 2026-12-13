@@ -12,8 +12,12 @@ import platform.UIKit.UIViewController
  */
 fun MainViewController(apiUrl: String, clerkPublishableKey: String): UIViewController {
     AppConfig.init(apiUrl = apiUrl, clerkPublishableKey = clerkPublishableKey)
+    CrashReport.install()
     KinetyGraph.init(IosPlatformServices())
-    return ComposeUIViewController { KinetyApp() }
+    return ComposeUIViewController {
+        KinetyApp()
+        CrashReportDialog()
+    }
 }
 
 /** Swift lo llama desde `onOpenURL`; devuelve true si la URL era la vuelta del inicio de sesión. */

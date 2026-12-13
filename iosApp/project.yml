@@ -28,6 +28,8 @@ targets:
         SWIFT_VERSION: "5.0"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         ENABLE_BITCODE: NO
+        # Pruebas internas: conserva los nombres de funciones en las trazas de error.
+        STRIP_INSTALLED_PRODUCT: NO
         FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
         OTHER_LDFLAGS: "$(inherited) -framework Shared -framework Network -framework AuthenticationServices"
     preBuildScripts:

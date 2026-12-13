@@ -19,6 +19,8 @@ kotlin {
             isStatic = true
             // SQLite incluido en la app (BundledSQLiteDriver) y red de Apple (NWPathMonitor).
             linkerOpts("-framework", "Network")
+            // Nombres de funciones en las trazas de error de las versiones de prueba.
+            freeCompilerArgs += "-Xadd-light-debug=enable"
         }
     }
 
