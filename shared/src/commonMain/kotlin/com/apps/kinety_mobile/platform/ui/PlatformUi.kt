@@ -23,3 +23,15 @@ class PickedFile(
  */
 @Composable
 expect fun rememberFilePicker(imagesOnly: Boolean, onPicked: (PickedFile?) -> Unit): () -> Unit
+
+/** true si el usuario pidió «reducir movimiento» en el sistema (iOS) o quitó las animaciones (Android). */
+@Composable
+expect fun rememberReduceMotion(): Boolean
+
+
+/**
+ * Hoja para compartir del sistema con un título y un enlace.
+ * Devuelve la función que la abre: `share(titulo, url)`.
+ */
+@Composable
+expect fun rememberShareLauncher(): (title: String, url: String) -> Unit

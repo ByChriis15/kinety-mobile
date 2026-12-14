@@ -14,7 +14,13 @@ import kotlinx.coroutines.launch
 import platform.AuthenticationServices.ASPresentationAnchor
 import platform.AuthenticationServices.ASWebAuthenticationPresentationContextProvidingProtocol
 import platform.AuthenticationServices.ASWebAuthenticationSession
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.useContents
+import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSURL
+import platform.UIKit.UIActivityViewController
+import platform.UIKit.UIViewController
+import platform.UIKit.popoverPresentationController
 import platform.UIKit.UIApplication
 import platform.UIKit.UIUserInterfaceStyle
 import platform.UIKit.UIWindow
@@ -93,4 +99,31 @@ actual fun rememberFilePicker(imagesOnly: Boolean, onPicked: (PickedFile?) -> Un
         }
     }
     return remember(launcher) { { launcher.launch() } }
+}
+
+@Composable
+actual fun rememberReduceMotion(): Boolean = remember { platform.UIKit.UIAccessibilityIsReduceMotionEnabled() }
+
+@OptIn(ExperimentalForeignApi::class)
+@Composable
+actual fun rememberShareLauncher(): (title: String, url: String) -> Unit = remember {
+    { title: String, url: String ->
+        val items = mutableListOf<Any>()
+        if (title.isNotBlank()) items.add(title)
+        items.add(NSURL.URLWithString(url) ?: url)
+        val controller = UIActivityViewController(activityItems = items, applicationActivities = null)
+        var top: UIViewController? = UIApplication.sharedApplication.keyWindow?.rootViewController
+        while (true) {
+            val next = top?.presentedViewController ?: break
+            top = next
+        }
+        top?.let { host ->
+            // En iPad la hoja es un popover y necesita un punto de anclaje.
+            controller.popoverPresentationController?.let { popover ->
+                popover.sourceView = host.view
+                popover.sourceRect = host.view.bounds.useContents { CGRectMake(size.width / 2, size.height / 2, 0.0, 0.0) }
+            }
+            host.presentViewController(controller, animated = true, completion = null)
+        }
+    }
 }

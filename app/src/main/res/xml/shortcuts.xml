@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_issue"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_new_issue_short"
+        android:shortcutLongLabel="@string/shortcut_new_issue_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.seally.kinety"
+            android:targetClass="com.apps.kinety_mobile.MainActivity"
+            android:data="kinety://app/new-issue" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="ask_carion"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_carion_short"
+        android:shortcutLongLabel="@string/shortcut_carion_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.seally.kinety"
+            android:targetClass="com.apps.kinety_mobile.MainActivity"
+            android:data="kinety://app/carion" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="inbox"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_inbox_short"
+        android:shortcutLongLabel="@string/shortcut_inbox_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.seally.kinety"
+            android:targetClass="com.apps.kinety_mobile.MainActivity"
+            android:data="kinety://app/inbox" />
+    </shortcut>
+</shortcuts>

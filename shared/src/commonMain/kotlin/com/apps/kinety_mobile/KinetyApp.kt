@@ -1,5 +1,6 @@
 package com.apps.kinety_mobile
 
+import com.apps.kinety_mobile.ui.theme.LocalHapticsEnabled
 import androidx.savedstate.read
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
@@ -7,6 +8,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -31,6 +33,9 @@ import com.apps.kinety_mobile.ui.navigation.Screen
 import com.apps.kinety_mobile.ui.screens.auth.AuthRoute
 import com.apps.kinety_mobile.ui.screens.feed.FeedRoute
 import com.apps.kinety_mobile.ui.screens.inbox.InboxRoute
+import com.apps.kinety_mobile.ui.screens.tickets.TicketDetailRoute
+import com.apps.kinety_mobile.ui.screens.tickets.TicketsRoute
+import com.apps.kinety_mobile.ui.components.markdown.LocalOpenTicket
 import com.apps.kinety_mobile.ui.screens.issues.IssueDetailRoute
 import com.apps.kinety_mobile.ui.screens.issues.UpsertIssueRoute
 import com.apps.kinety_mobile.ui.screens.projects.ProjectDetailRoute
@@ -40,6 +45,8 @@ import com.apps.kinety_mobile.ui.screens.review.ReviewHubRoute
 import com.apps.kinety_mobile.ui.screens.settings.SettingsRoute
 import com.apps.kinety_mobile.ui.screens.splash.SplashRoute
 import com.apps.kinety_mobile.ui.theme.KinetyTheme
+import com.apps.kinety_mobile.ui.theme.LocalReduceMotion
+import com.apps.kinety_mobile.ui.navigation.KinetyNavTransitions
 
 @Composable
 fun KinetyApp() {
@@ -90,10 +97,39 @@ fun KinetyApp() {
         }
     }
 
+    // Enlaces profundos (atajos del ícono, widget, enlaces web, notificaciones). Se consumen solo
+    // con la sesión lista: durante el splash o el login quedan en cola hasta entrar.
+    val readyForLinks = currentRoute != null &&
+        currentRoute != Screen.Splash.route && currentRoute != Screen.Auth.route
+    LaunchedEffect(readyForLinks) {
+        if (!readyForLinks) return@LaunchedEffect
+        DeepLinkBus.events.collect { link ->
+            mainViewModel.closeSections()
+            if (link !is DeepLink.Carion) mainViewModel.closeCarion()
+            when (link) {
+                is DeepLink.Issue -> navController.navigate(Screen.IssueDetail.createRoute(link.id))
+                is DeepLink.Ticket -> navController.navigate(Screen.TicketDetail.createRoute(link.id))
+                is DeepLink.NewIssue -> navController.navigate(Screen.UpsertIssue.createRoute(projectId = link.projectId))
+                is DeepLink.Project -> {
+                    val id = mainViewModel.resolveProjectId(link.idOrKey)
+                    if (id != null) navController.navigate(Screen.ProjectDetail.createRoute(id))
+                    else navController.navigate(Screen.Projects.route) { launchSingleTop = true }
+                }
+                DeepLink.Inbox -> navController.navigate(Screen.Inbox.route) {
+                    popUpTo(Screen.Feed.route) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+                DeepLink.Carion -> mainViewModel.openCarion()
+            }
+        }
+    }
+
     val showBottomBar = currentRoute in listOf(
         Screen.Inbox.route,
         Screen.Feed.route,
         Screen.Projects.route,
+        Screen.Tickets.route,
         Screen.RemoteReview.route,
         Screen.Settings.route
     )
@@ -109,11 +145,17 @@ fun KinetyApp() {
     }
 
     KinetyTheme(themeMode = uiState.themeMode) {
+        val reduceMotion = LocalReduceMotion.current
+        CompositionLocalProvider(LocalHapticsEnabled provides uiState.hapticsEnabled) {
         Box(modifier = Modifier.fillMaxSize()) {
             NavHost(
                 navController = navController,
                 startDestination = Screen.Splash.route,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                enterTransition = KinetyNavTransitions.enter(reduceMotion),
+                exitTransition = KinetyNavTransitions.exit(reduceMotion),
+                popEnterTransition = KinetyNavTransitions.popEnter(reduceMotion),
+                popExitTransition = KinetyNavTransitions.popExit(reduceMotion)
             ) {
                 composable(Screen.Splash.route) {
                     SplashRoute(
@@ -144,6 +186,9 @@ fun KinetyApp() {
                     InboxRoute(
                         onOpenIssue = { issueId ->
                             navController.navigate(Screen.IssueDetail.createRoute(issueId))
+                        },
+                        onOpenTicket = { ticketId ->
+                            navController.navigate(Screen.TicketDetail.createRoute(ticketId))
                         }
                     )
                 }
@@ -163,6 +208,9 @@ fun KinetyApp() {
                     ProjectsRoute(
                         onProjectClick = { projectId ->
                             navController.navigate(Screen.ProjectDetail.createRoute(projectId))
+                        },
+                        onCreateIssueInProject = { projectId ->
+                            navController.navigate(Screen.UpsertIssue.createRoute(projectId = projectId))
                         }
                     )
                 }
@@ -193,7 +241,8 @@ fun KinetyApp() {
                         },
                         onOpenIssue = { targetId ->
                             navController.navigate(Screen.IssueDetail.createRoute(targetId))
-                        }
+                        },
+                        workspaceSlug = uiState.activeWorkspace?.slug?.takeIf { it.isNotBlank() }
                     )
                 }
 
@@ -224,6 +273,26 @@ fun KinetyApp() {
                             navController.navigate(Screen.Auth.route) {
                                 popUpTo(0) { inclusive = true }
                             }
+                        }
+                    )
+                }
+
+                composable(Screen.Tickets.route) {
+                    TicketsRoute(
+                        onOpenTicket = { ticketId ->
+                            navController.navigate(Screen.TicketDetail.createRoute(ticketId))
+                        }
+                    )
+                }
+
+                composable(
+                    route = Screen.TicketDetail.route,
+                    arguments = listOf(navArgument("ticketId") { type = NavType.StringType })
+                ) {
+                    TicketDetailRoute(
+                        onBack = { navController.popBackStack() },
+                        onOpenIssue = { issueId ->
+                            navController.navigate(Screen.IssueDetail.createRoute(issueId))
                         }
                     )
                 }
@@ -295,6 +364,12 @@ fun KinetyApp() {
 
             // Carion AI Bottom Drawer (Stateless child - strict State Hoisting)
             if (uiState.isCarionOpen) {
+                CompositionLocalProvider(
+                    LocalOpenTicket provides { ticketId: String ->
+                        mainViewModel.closeCarion()
+                        navController.navigate(Screen.TicketDetail.createRoute(ticketId))
+                    }
+                ) {
                 CarionDrawer(
                     actions = uiState.aiActions,
                     chats = uiState.agentChats,
@@ -324,7 +399,9 @@ fun KinetyApp() {
                     },
                     onDismiss = mainViewModel::closeCarion
                 )
+                }
             }
         }
+    }
     }
 }

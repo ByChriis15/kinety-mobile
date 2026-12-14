@@ -72,3 +72,32 @@ actual fun rememberFilePicker(imagesOnly: Boolean, onPicked: (PickedFile?) -> Un
         { launcher.launch(if (imagesOnly) "image/*" else "*/*") }
     }
 }
+
+@Composable
+actual fun rememberReduceMotion(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        android.provider.Settings.Global.getFloat(
+            context.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f
+        ) == 0f
+    }
+}
+
+@Composable
+actual fun rememberShareLauncher(): (title: String, url: String) -> Unit {
+    val context = LocalContext.current
+    return remember(context) {
+        { title: String, url: String ->
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_TEXT, if (title.isBlank()) url else "$title\n$url")
+            }
+            val chooser = Intent.createChooser(send, title.ifBlank { null })
+            if (context !is Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(chooser)
+        }
+    }
+}

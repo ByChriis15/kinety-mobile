@@ -9,6 +9,9 @@ object AppConfig {
     var apiUrl: String = ""
     var clerkPublishableKey: String = ""
 
+    /** Versión visible de la app (Android: versionName; iOS: CFBundleShortVersionString). */
+    var appVersion: String = ""
+
     fun init(apiUrl: String, clerkPublishableKey: String) {
         this.apiUrl = apiUrl.trim().removeSuffix("/")
         this.clerkPublishableKey = clerkPublishableKey.trim()

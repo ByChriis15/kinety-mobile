@@ -126,6 +126,9 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    // Widget de pantalla de inicio «Mis issues»
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.kotlinx.coroutines.android)
     
     // Kinety Mobile: código compartido con iOS (Kotlin Multiplatform)
     implementation(project(":shared"))

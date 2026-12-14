@@ -8,7 +8,8 @@ struct ContentView: UIViewControllerRepresentable {
         let info = Bundle.main.infoDictionary ?? [:]
         let apiUrl = info["KinetyApiUrl"] as? String ?? ""
         let clerkKey = info["ClerkPublishableKey"] as? String ?? ""
-        return MainViewControllerKt.MainViewController(apiUrl: apiUrl, clerkPublishableKey: clerkKey)
+        let appVersion = info["CFBundleShortVersionString"] as? String ?? ""
+        return MainViewControllerKt.MainViewController(apiUrl: apiUrl, clerkPublishableKey: clerkKey, appVersion: appVersion)
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
