@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.apps.kinety_mobile.data.model.AuthMode
 import com.apps.kinety_mobile.data.model.Workspace
 import com.apps.kinety_mobile.data.repository.KinetyRepository
+import com.apps.kinety_mobile.platform.AppConfig
 import com.apps.kinety_mobile.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,8 @@ data class SettingsUiState(
     val userEmail: String = "",
     val authMode: AuthMode = AuthMode.LOCAL,
     val themeMode: AppThemeMode = AppThemeMode.MERLOT_NOIR,
+    val hapticsEnabled: Boolean = true,
+    val appVersion: String = AppConfig.appVersion,
     val activeWorkspace: Workspace? = null,
     val isSyncing: Boolean = false
 )
@@ -34,7 +37,8 @@ private data class SettingsUserSnapshot(
     val userName: String,
     val userEmail: String,
     val authMode: AuthMode,
-    val themeMode: AppThemeMode
+    val themeMode: AppThemeMode,
+    val hapticsEnabled: Boolean
 )
 
 class SettingsViewModel(
@@ -50,13 +54,15 @@ class SettingsViewModel(
         repository.userNameFlow,
         repository.userEmailFlow,
         repository.authModeFlow,
-        repository.themeModeFlow
-    ) { userName, userEmail, authMode, themeMode ->
+        repository.themeModeFlow,
+        repository.hapticsEnabledFlow
+    ) { userName, userEmail, authMode, themeMode, haptics ->
         SettingsUserSnapshot(
             userName = userName,
             userEmail = userEmail,
             authMode = authMode,
-            themeMode = themeMode
+            themeMode = themeMode,
+            hapticsEnabled = haptics
         )
     }
 
@@ -70,6 +76,7 @@ class SettingsViewModel(
             userEmail = user.userEmail,
             authMode = user.authMode,
             themeMode = user.themeMode,
+            hapticsEnabled = user.hapticsEnabled,
             activeWorkspace = activeWorkspace,
             isSyncing = isSyncing
         )
@@ -82,6 +89,12 @@ class SettingsViewModel(
     fun setThemeMode(mode: AppThemeMode) {
         viewModelScope.launch {
             repository.setThemeMode(mode)
+        }
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setHapticsEnabled(enabled)
         }
     }
 

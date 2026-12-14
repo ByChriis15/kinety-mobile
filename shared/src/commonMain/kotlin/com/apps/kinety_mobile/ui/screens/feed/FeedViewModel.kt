@@ -8,6 +8,7 @@ import com.apps.kinety_mobile.data.model.Project
 import com.apps.kinety_mobile.data.model.Workspace
 import com.apps.kinety_mobile.data.repository.KinetyRepository
 import kotlinx.coroutines.flow.MutableSharedFlow
+import com.apps.kinety_mobile.platform.matchesSearch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -65,11 +66,57 @@ private data class FeedDataSnapshot(
     val pendingOpsCount: Int
 )
 
+/** Un cambio de estado que se puede deshacer. [clearedActiveWork]: no queda nada por hacer ni en progreso. */
+data class FeedStatusChange(
+    val issue: Issue,
+    val previous: IssueStatus,
+    val newStatus: IssueStatus,
+    val message: String,
+    val clearedActiveWork: Boolean
+)
+
 class FeedViewModel(
     private val repository: KinetyRepository
 ) : ViewModel() {
 
     private val filterState = MutableStateFlow(FeedFilterState())
+
+    private val _statusChanges = MutableSharedFlow<FeedStatusChange>()
+
+    /** Cambios de estado hechos desde la lista: la pantalla ofrece «Deshacer» y celebra los hitos. */
+    val statusChanges: SharedFlow<FeedStatusChange> = _statusChanges.asSharedFlow()
+
+    /**
+     * Cambia el estado desde el menú contextual. El repositorio lo aplica al instante en la caché local
+     * (y lo encola si no hay red), así que la lista se actualiza sin esperar al servidor.
+     */
+    fun changeStatus(issue: Issue, newStatus: IssueStatus, isUndo: Boolean = false) {
+        if (issue.status == newStatus) return
+        val activeBefore = uiState.value.let { it.todoCount + it.inProgressCount }
+        viewModelScope.launch {
+            val ok = repository.updateIssueStatus(issue.id, newStatus)
+            if (!ok) {
+                _snackbarMessages.emit("No se pudo cambiar el estado de ${issue.code}. Prueba otra vez.")
+                return@launch
+            }
+            if (isUndo) return@launch
+            val wasActive = issue.status == IssueStatus.TODO || issue.status == IssueStatus.IN_PROGRESS
+            val clearedAll = wasActive && newStatus == IssueStatus.DONE && activeBefore == 1
+            _statusChanges.emit(
+                FeedStatusChange(
+                    issue = issue,
+                    previous = issue.status,
+                    newStatus = newStatus,
+                    message = "${issue.code} pasó a ${newStatus.displayName}",
+                    clearedActiveWork = clearedAll
+                )
+            )
+        }
+    }
+
+    fun clearFilters() {
+        filterState.update { it.copy(selectedStatusFilter = "all", searchQuery = "", visibleCount = FEED_PAGE_SIZE) }
+    }
 
     private val _snackbarMessages = MutableSharedFlow<String>()
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
@@ -109,9 +156,9 @@ class FeedViewModel(
             val matchesStatus = filter.selectedStatusFilter == "all" ||
                 issue.status.rawValue == filter.selectedStatusFilter
             val matchesQuery = query.isEmpty() ||
-                issue.title.contains(query, ignoreCase = true) ||
-                issue.code.contains(query, ignoreCase = true) ||
-                issue.description.contains(query, ignoreCase = true)
+                matchesSearch(issue.title, query) ||
+                matchesSearch(issue.code, query) ||
+                matchesSearch(issue.description, query)
             matchesStatus && matchesQuery
         }
         val displayed = if (filtered.size <= filter.visibleCount) {

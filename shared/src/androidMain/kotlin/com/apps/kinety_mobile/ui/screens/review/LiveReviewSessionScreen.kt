@@ -29,18 +29,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AddComment
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.RocketLaunch
-import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.RocketLaunch
+import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -231,7 +231,7 @@ fun LiveReviewSessionScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         KinetyHeaderIconButton(
-                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            icon = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Volver",
                             onClick = onBack
                         )
@@ -277,7 +277,7 @@ fun LiveReviewSessionScreen(
                         }
                     } else if (!session?.consolidatedTicketId.isNullOrBlank()) {
                         TextButton(onClick = { showPromoteDialog = true }) {
-                            Icon(Icons.Default.RocketLaunch, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.RocketLaunch, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Promover", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
@@ -338,7 +338,7 @@ fun LiveReviewSessionScreen(
                                             .height(44.dp),
                                         shape = RoundedCornerShape(12.dp)
                                     ) {
-                                        Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(17.dp))
+                                        Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(17.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text("Capturar", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                     }
@@ -351,7 +351,7 @@ fun LiveReviewSessionScreen(
                                         shape = RoundedCornerShape(12.dp),
                                         contentPadding = PaddingValues(horizontal = 10.dp)
                                     ) {
-                                        Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(5.dp))
                                         Text("Imagen", fontSize = 12.sp)
                                     }
@@ -364,7 +364,7 @@ fun LiveReviewSessionScreen(
                                         shape = RoundedCornerShape(12.dp),
                                         contentPadding = PaddingValues(horizontal = 10.dp)
                                     ) {
-                                        Icon(Icons.Default.AddComment, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Outlined.AddComment, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(5.dp))
                                         Text("Nota", fontSize = 12.sp)
                                     }
@@ -386,7 +386,7 @@ fun LiveReviewSessionScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = liveGreen)
+                                        Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = liveGreen)
                                         Text(
                                             text = "Sesión finalizada · Lote consolidado",
                                             fontWeight = FontWeight.Bold,
@@ -405,7 +405,7 @@ fun LiveReviewSessionScreen(
                                             shape = RoundedCornerShape(10.dp),
                                             colors = ButtonDefaults.buttonColors(containerColor = liveGreen)
                                         ) {
-                                            Icon(Icons.Default.RocketLaunch, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Outlined.RocketLaunch, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text("Promover lote a Issue", fontWeight = FontWeight.SemiBold)
                                         }
@@ -560,7 +560,7 @@ fun LiveReviewSessionScreen(
                         .statusBarsPadding()
                         .padding(12.dp)
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "Cerrar", tint = Color.White)
+                    Icon(Icons.Outlined.Close, contentDescription = "Cerrar", tint = Color.White)
                 }
             }
         }
@@ -683,7 +683,7 @@ private fun LiveScreenViewerCard(
                         .padding(7.dp)
                 ) {
                     Icon(
-                        imageVector = if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                        imageVector = if (isFullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
                         contentDescription = "Pantalla completa",
                         tint = Color.White,
                         modifier = Modifier.size(18.dp)
@@ -719,7 +719,7 @@ private fun LiveScreenViewerCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(Icons.Default.CameraAlt, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Outlined.CameraAlt, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                     Text("Capturar", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
@@ -733,7 +733,7 @@ private fun LiveScreenViewerCard(
                 verticalArrangement = Arrangement.Center
             ) {
                 Icon(
-                    imageVector = Icons.Default.Tv,
+                    imageVector = Icons.Outlined.Tv,
                     contentDescription = null,
                     tint = Color(0xFF64748B),
                     modifier = Modifier.size(34.dp)
@@ -757,7 +757,7 @@ private fun LiveScreenViewerCard(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 TextButton(onClick = onReconnect) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(15.dp))
+                    Icon(Icons.Outlined.Refresh, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(5.dp))
                     Text("Reintentar conexión", color = Color(0xFF38BDF8), fontSize = 12.sp)
                 }
@@ -873,7 +873,7 @@ private fun ReviewFindingCard(
             if (canDelete) {
                 IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
                     Icon(
-                        imageVector = Icons.Default.Delete,
+                        imageVector = Icons.Outlined.Delete,
                         contentDescription = "Eliminar hallazgo",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)

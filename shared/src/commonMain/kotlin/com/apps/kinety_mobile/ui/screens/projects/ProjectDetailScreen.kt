@@ -1,5 +1,23 @@
 package com.apps.kinety_mobile.ui.screens.projects
 
+import androidx.compose.foundation.verticalScroll
+import com.apps.kinety_mobile.ui.components.KinetyCelebrationHost
+import com.apps.kinety_mobile.ui.components.rememberCelebrationState
+import com.apps.kinety_mobile.ui.components.rememberShimmerBrush
+import com.apps.kinety_mobile.ui.components.SkeletonList
+import com.apps.kinety_mobile.ui.components.SkeletonBlock
+import com.apps.kinety_mobile.ui.components.KinetyIllustration
+import com.apps.kinety_mobile.ui.components.KinetyEmptyState
+import com.apps.kinety_mobile.ui.components.KinetySnackbarHost
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import com.apps.kinety_mobile.ui.theme.KinetyMono
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,22 +47,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Clear
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.PersonOff
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewColumn
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.RadioButtonChecked
-import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.RadioButtonChecked
+import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -177,19 +195,37 @@ fun ProjectDetailScreen(
     val project = uiState.project
     val projectColor = parseHexColorOrDefault(project?.color, MaterialTheme.colorScheme.primary)
 
+    // Hito: el proyecto llega a 100 % mientras lo tienes abierto (no al entrar a uno ya terminado).
+    val celebration = rememberCelebrationState()
+    val activeIssues = uiState.issues.filter { it.status != IssueStatus.CANCELLED }
+    val isComplete = activeIssues.isNotEmpty() && activeIssues.all { it.status == IssueStatus.DONE }
+    var wasComplete by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(isComplete, uiState.isLoading) {
+        if (uiState.isLoading) return@LaunchedEffect
+        if (wasComplete == false && isComplete) {
+            celebration.celebrate("Proyecto terminado", "Todas las issues de ${project?.name ?: "este proyecto"} están hechas.")
+        }
+        wasComplete = isComplete
+    }
+
     KinetyBackdrop {
         Scaffold(
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = { KinetySnackbarHost(snackbarHostState) },
             containerColor = Color.Transparent
         ) { padding ->
-            if (uiState.isLoading) {
-                Box(
+            if (uiState.isLoading && project == null) {
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(padding),
-                    contentAlignment = Alignment.Center
+                        .padding(padding)
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    val brush = rememberShimmerBrush()
+                    SkeletonBlock(Modifier.fillMaxWidth(0.6f).height(28.dp), brush)
+                    SkeletonBlock(Modifier.fillMaxWidth().height(44.dp), brush)
+                    SkeletonList(count = 5, lines = 1)
                 }
             } else if (project == null) {
                 Box(
@@ -198,13 +234,15 @@ fun ProjectDetailScreen(
                         .padding(padding),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Proyecto no encontrado", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        TextButton(onClick = onBack) {
-                            Text("Volver")
-                        }
-                    }
+                    KinetyEmptyState(
+                        title = "No encontramos este proyecto",
+                        message = "Puede que se haya eliminado, que esté en otro espacio de trabajo o que no tengas conexión.",
+                        illustration = KinetyIllustration.Projects,
+                        actionLabel = "Reintentar",
+                        onAction = onReload,
+                        secondaryLabel = "Volver",
+                        onSecondary = onBack
+                    )
                 }
             } else {
                 Column(
@@ -235,7 +273,7 @@ fun ProjectDetailScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                                     contentDescription = "Volver",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp)
@@ -258,7 +296,7 @@ fun ProjectDetailScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.RocketLaunch,
+                                    imageVector = Icons.Outlined.RocketLaunch,
                                     contentDescription = null,
                                     tint = projectColor,
                                     modifier = Modifier.size(16.dp)
@@ -269,7 +307,7 @@ fun ProjectDetailScreen(
 
                             Text(
                                 text = project.name,
-                                fontSize = 16.5.sp,
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onBackground,
                                 maxLines = 1,
@@ -293,8 +331,8 @@ fun ProjectDetailScreen(
                             ) {
                                 Text(
                                     text = project.key,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.5.sp,
+                                    fontFamily = KinetyMono,
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -308,7 +346,7 @@ fun ProjectDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             KinetyHeaderIconButton(
-                                icon = Icons.Default.Add,
+                                icon = Icons.Outlined.Add,
                                 contentDescription = if (uiState.selectedTab == 0) "Nueva Issue" else "Nuevo Módulo",
                                 isPrimary = true,
                                 onClick = {
@@ -319,7 +357,7 @@ fun ProjectDetailScreen(
 
                             Box {
                                 KinetyHeaderIconButton(
-                                    icon = Icons.Default.MoreHoriz,
+                                    icon = Icons.Outlined.MoreHoriz,
                                     contentDescription = "Más opciones",
                                     onClick = { showMoreMenu = true }
                                 )
@@ -331,7 +369,7 @@ fun ProjectDetailScreen(
                                 ) {
                                     DropdownMenuItem(
                                         text = { Text("Actualizar") },
-                                        leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
+                                        leadingIcon = { Icon(Icons.Outlined.Refresh, contentDescription = null) },
                                         onClick = {
                                             showMoreMenu = false
                                             onReload()
@@ -339,7 +377,7 @@ fun ProjectDetailScreen(
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Nuevo módulo") },
-                                        leadingIcon = { Icon(Icons.Default.Layers, contentDescription = null) },
+                                        leadingIcon = { Icon(Icons.Outlined.Layers, contentDescription = null) },
                                         onClick = {
                                             showMoreMenu = false
                                             showAddModuleDialog = true
@@ -355,7 +393,7 @@ fun ProjectDetailScreen(
                                         },
                                         leadingIcon = {
                                             Icon(
-                                                Icons.Default.Delete,
+                                                Icons.Outlined.Delete,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.error
                                             )
@@ -384,7 +422,7 @@ fun ProjectDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         ProjectSectionTabPill(
-                            icon = Icons.Rounded.RadioButtonChecked,
+                            icon = Icons.Outlined.RadioButtonChecked,
                             label = "Issues",
                             count = uiState.issues.size,
                             isSelected = uiState.selectedTab == 0,
@@ -392,7 +430,7 @@ fun ProjectDetailScreen(
                             modifier = Modifier.weight(1f)
                         )
                         ProjectSectionTabPill(
-                            icon = Icons.Default.Layers,
+                            icon = Icons.Outlined.Layers,
                             label = "Módulos",
                             count = uiState.modules.size,
                             isSelected = uiState.selectedTab == 1,
@@ -521,7 +559,7 @@ fun ProjectDetailScreen(
                                             text = if (uiState.activeFiltersCount > 0)
                                                 "Filtros (${uiState.activeFiltersCount})"
                                             else "Filtros",
-                                            fontSize = 12.sp,
+                                            style = MaterialTheme.typography.bodySmall,
                                             fontWeight = FontWeight.Medium,
                                             color = if (uiState.activeFiltersCount > 0)
                                                 MaterialTheme.colorScheme.primary
@@ -544,11 +582,11 @@ fun ProjectDetailScreen(
                                         ) {
                                             ProjectIssueSortMode.entries.forEach { mode ->
                                                 DropdownMenuItem(
-                                                    text = { Text(mode.label, fontSize = 13.sp) },
+                                                    text = { Text(mode.label, style = MaterialTheme.typography.bodyMedium) },
                                                     trailingIcon = {
                                                         if (uiState.sortMode == mode) {
                                                             Icon(
-                                                                Icons.Rounded.Check,
+                                                                Icons.Outlined.Check,
                                                                 contentDescription = null,
                                                                 tint = MaterialTheme.colorScheme.primary,
                                                                 modifier = Modifier.size(16.dp)
@@ -582,7 +620,7 @@ fun ProjectDetailScreen(
                                             onClick = { onSetViewMode(ProjectIssueViewMode.BOARD) }
                                         )
                                         ViewModeSegmentButton(
-                                            icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                                            icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
                                             contentDescription = "Lista agrupada",
                                             isSelected = uiState.viewMode == ProjectIssueViewMode.LIST,
                                             onClick = { onSetViewMode(ProjectIssueViewMode.LIST) }
@@ -593,8 +631,8 @@ fun ProjectDetailScreen(
                                 // Right-aligned total count ("25 issues")
                                 Text(
                                     text = "${uiState.filteredIssues.size} issues",
-                                    fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = KinetyMono,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -613,31 +651,25 @@ fun ProjectDetailScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(32.dp),
-                                contentAlignment = Alignment.Center
+                                    .verticalScroll(rememberScrollState()),
+                                contentAlignment = Alignment.TopCenter
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = if (uiState.issues.isEmpty())
-                                            "No hay issues en este proyecto"
-                                        else
-                                            "Ninguna issue coincide con los filtros",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onBackground
+                                if (uiState.issues.isEmpty()) {
+                                    KinetyEmptyState(
+                                        title = "Este proyecto aún no tiene issues",
+                                        message = "Crea la primera para empezar a organizar el trabajo. Puedes agruparlas por módulo y asignarlas al equipo.",
+                                        illustration = KinetyIllustration.EmptyList,
+                                        actionLabel = "Crear issue",
+                                        onAction = onCreateIssueClick
                                     )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    if (uiState.issues.isNotEmpty()) {
-                                        TextButton(onClick = onClearFilters) {
-                                            Text("Limpiar filtros")
-                                        }
-                                    } else {
-                                        Text(
-                                            text = "Toca (+) arriba para crear la primera issue.",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    }
+                                } else {
+                                    KinetyEmptyState(
+                                        title = "Sin resultados",
+                                        message = "Ninguna issue coincide con la búsqueda o los filtros.",
+                                        illustration = KinetyIllustration.NoResults,
+                                        actionLabel = "Quitar filtros",
+                                        onAction = onClearFilters
+                                    )
                                 }
                             }
                         } else if (uiState.viewMode == ProjectIssueViewMode.LIST) {
@@ -660,6 +692,7 @@ fun ProjectDetailScreen(
                                         issues = bucket,
                                         isCollapsed = status in uiState.collapsedStatuses,
                                         onToggleCollapse = { onToggleStatusCollapse(status) },
+                                        highlightQuery = uiState.searchQuery,
                                         onIssueClick = onIssueClick
                                     )
                                 }
@@ -739,7 +772,7 @@ fun ProjectDetailScreen(
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Icon(
-                                                        imageVector = Icons.Default.Layers,
+                                                        imageVector = Icons.Outlined.Layers,
                                                         contentDescription = null,
                                                         tint = MaterialTheme.colorScheme.primary,
                                                         modifier = Modifier.size(17.dp)
@@ -766,8 +799,8 @@ fun ProjectDetailScreen(
                                                     }
                                                     Text(
                                                         text = "${mod.issueCount} issues asociados",
-                                                        fontSize = 11.sp,
-                                                        fontFamily = FontFamily.Monospace,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontFamily = KinetyMono,
                                                         color = MaterialTheme.colorScheme.primary
                                                     )
                                                 }
@@ -775,7 +808,7 @@ fun ProjectDetailScreen(
 
                                             IconButton(onClick = { moduleToDelete = mod }) {
                                                 Icon(
-                                                    imageVector = Icons.Default.Delete,
+                                                    imageVector = Icons.Outlined.Delete,
                                                     contentDescription = "Eliminar módulo",
                                                     tint = MaterialTheme.colorScheme.error,
                                                     modifier = Modifier.size(18.dp)
@@ -790,6 +823,7 @@ fun ProjectDetailScreen(
                 }
             }
         }
+        KinetyCelebrationHost(celebration)
     }
 
     // Filters Bottom Sheet
@@ -831,7 +865,7 @@ fun ProjectDetailScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "Estado",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -864,7 +898,7 @@ fun ProjectDetailScreen(
                                 IssueStatusIcon(status = st, size = 13.dp)
                                 Text(
                                     text = st.displayName,
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
@@ -877,7 +911,7 @@ fun ProjectDetailScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "Prioridad",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -915,7 +949,7 @@ fun ProjectDetailScreen(
                                 )
                                 Text(
                                     text = prio.displayName,
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
@@ -929,7 +963,7 @@ fun ProjectDetailScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = "Módulo",
-                            fontSize = 12.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -959,7 +993,7 @@ fun ProjectDetailScreen(
                                 ) {
                                     Text(
                                         text = mod.name,
-                                        fontSize = 12.sp,
+                                        style = MaterialTheme.typography.bodySmall,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                         color = MaterialTheme.colorScheme.onBackground
                                     )
@@ -1040,7 +1074,7 @@ private fun ProjectSectionTabPill(
         Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = label,
-            fontSize = 13.sp,
+            style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
             color = contentColor,
             maxLines = 1
@@ -1048,8 +1082,8 @@ private fun ProjectSectionTabPill(
         Spacer(modifier = Modifier.width(5.dp))
         Text(
             text = count.toString(),
-            fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
+            fontFamily = KinetyMono,
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -1062,27 +1096,28 @@ fun WebCompactSearchField(
     placeholder: String,
     modifier: Modifier = Modifier
 ) {
+    val focusManager = LocalFocusManager.current
     Row(
         modifier = modifier
-            .height(34.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(9.dp))
-            .padding(horizontal = 10.dp),
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+            .padding(start = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            imageVector = Icons.Default.Search,
+            imageVector = Icons.Outlined.Search,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(15.dp)
+            modifier = Modifier.size(17.dp)
         )
-        Spacer(modifier = Modifier.width(7.dp))
+        Spacer(modifier = Modifier.width(8.dp))
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) {
                 Text(
                     text = placeholder,
-                    fontSize = 12.5.sp,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1092,23 +1127,34 @@ fun WebCompactSearchField(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
-                textStyle = TextStyle(
-                    fontSize = 12.5.sp,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
                     color = MaterialTheme.colorScheme.onBackground
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth()
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = placeholder }
             )
         }
         if (value.isNotEmpty()) {
-            Icon(
-                imageVector = Icons.Default.Clear,
-                contentDescription = "Limpiar",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            Box(
                 modifier = Modifier
-                    .size(15.dp)
-                    .clickable { onValueChange("") }
-            )
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClickLabel = "Borrar búsqueda", role = Role.Button) { onValueChange("") },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Clear,
+                    contentDescription = "Borrar búsqueda",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        } else {
+            Spacer(modifier = Modifier.width(8.dp))
         }
     }
 }
@@ -1139,7 +1185,7 @@ private fun WebFilterPill(
     ) {
         Text(
             text = label,
-            fontSize = 12.sp,
+            style = MaterialTheme.typography.bodySmall,
             fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
             color = if (isActive) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onBackground
@@ -1242,15 +1288,15 @@ private fun KanbanStatusColumn(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = status.displayName,
-                    fontSize = 13.sp,
+                    style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
             }
             Text(
                 text = issues.size.toString(),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.5.sp,
+                fontFamily = KinetyMono,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -1283,8 +1329,8 @@ private fun KanbanStatusColumn(
                         ) {
                             Text(
                                 text = issue.code,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
+                                fontFamily = KinetyMono,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             IssueTypeBadge(type = issue.type)
@@ -1294,7 +1340,7 @@ private fun KanbanStatusColumn(
 
                     Text(
                         text = issue.title,
-                        fontSize = 13.sp,
+                        style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 2,
@@ -1317,7 +1363,7 @@ private fun KanbanStatusColumn(
                             ) {
                                 Text(
                                     text = issue.moduleName,
-                                    fontSize = 10.sp,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis

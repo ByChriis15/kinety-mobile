@@ -1,7 +1,5 @@
 package com.apps.kinety_mobile.ui.screens.review
 
-import com.apps.kinety_mobile.ui.components.FloatingBarScreenInsets
-import com.apps.kinety_mobile.ui.components.floatingBarBottomPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,30 +12,31 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.CastConnected
-import androidx.compose.material.icons.filled.Devices
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.CastConnected
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,18 +47,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.apps.kinety_mobile.data.model.Project
 import com.apps.kinety_mobile.data.model.ReviewSession
 import com.apps.kinety_mobile.di.KinetyViewModelFactory
+import com.apps.kinety_mobile.platform.formatRelativeIso
+import com.apps.kinety_mobile.ui.components.FloatingBarScreenInsets
 import com.apps.kinety_mobile.ui.components.KinetyBackdrop
-import com.apps.kinety_mobile.ui.components.KinetyHeaderIconButton
+import com.apps.kinety_mobile.ui.components.KinetyEmptyState
+import com.apps.kinety_mobile.ui.components.KinetyErrorState
+import com.apps.kinety_mobile.ui.components.KinetyIllustration
+import com.apps.kinety_mobile.ui.components.KinetyInlineError
+import com.apps.kinety_mobile.ui.components.KinetyOfflineBanner
+import com.apps.kinety_mobile.ui.components.KinetySnackbarHost
+import com.apps.kinety_mobile.ui.components.SkeletonList
+import com.apps.kinety_mobile.ui.components.UpdatedAgoLabel
+import com.apps.kinety_mobile.ui.components.floatingBarBottomPadding
+import com.apps.kinety_mobile.ui.components.kinetyClickable
+import com.apps.kinety_mobile.ui.theme.KinetyMono
+import com.apps.kinety_mobile.ui.theme.KinetyRadius
+import com.apps.kinety_mobile.ui.theme.KinetySpacing
+import com.apps.kinety_mobile.ui.theme.LocalKinetySemantic
 
 @Composable
 fun ReviewHubRoute(
@@ -91,6 +104,7 @@ fun ReviewHubRoute(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReviewHubScreen(
     uiState: ReviewHubUiState,
@@ -106,7 +120,7 @@ fun ReviewHubScreen(
     KinetyBackdrop {
         Scaffold(
             containerColor = Color.Transparent,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = { KinetySnackbarHost(snackbarHostState, bottomOffset = 76.dp) },
             contentWindowInsets = FloatingBarScreenInsets
         ) { innerPadding ->
             Column(
@@ -114,19 +128,21 @@ fun ReviewHubScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                // Header
+                KinetyOfflineBanner(isOffline = uiState.isOffline, lastUpdatedMillis = uiState.lastUpdatedMillis)
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(start = KinetySpacing.screen, end = KinetySpacing.sm, top = KinetySpacing.md, bottom = KinetySpacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Remote Review",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.semantics { heading() }
                         )
                         Text(
                             text = if (uiState.workspaceName.isNotBlank()) {
@@ -137,185 +153,92 @@ fun ReviewHubScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        UpdatedAgoLabel(uiState.lastUpdatedMillis)
                     }
 
-                    KinetyHeaderIconButton(
-                        icon = Icons.Default.Refresh,
-                        contentDescription = "Actualizar",
-                        onClick = onRefresh
-                    )
+                    IconButton(onClick = onRefresh, modifier = Modifier.size(KinetySpacing.touchTarget)) {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = "Actualizar sesiones",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = floatingBarBottomPadding()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                PullToRefreshBox(
+                    isRefreshing = uiState.isRefreshing && !uiState.isLoading,
+                    onRefresh = onRefresh,
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    // Quick Join by Code Card
-                    item {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f))
-                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CastConnected,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "Unirse a sesión por código",
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = KinetySpacing.screen,
+                            end = KinetySpacing.screen,
+                            top = KinetySpacing.xs,
+                            bottom = floatingBarBottomPadding()
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(KinetySpacing.md)
+                    ) {
+                        item { JoinByCodeCard(uiState, onCodeChange, onJoinByCode) }
+
+                        if (uiState.error != null && uiState.sessions.isNotEmpty()) {
+                            item {
+                                KinetyInlineError(message = uiState.error, onRetry = onRefresh)
+                            }
+                        }
+
+                        if (uiState.isLoading && uiState.sessions.isEmpty()) {
+                            item { SkeletonList(count = 3, lines = 2) }
+                        } else if (uiState.sessions.isEmpty() && uiState.error != null) {
+                            item { KinetyErrorState(message = uiState.error, onRetry = onRefresh) }
+                        } else if (uiState.sessions.isEmpty()) {
+                            item {
+                                KinetyEmptyState(
+                                    title = "Sin sesiones de revisión aún",
+                                    message = "Cuando tú o un compañero inicien una sesión en vivo desde el widget web, aparecerá aquí lista para conectarte.",
+                                    illustration = KinetyIllustration.EmptyList
                                 )
                             }
-                            Text(
-                                text = "Inicia una Sesión en Vivo desde el widget web de Kinety, pulsa \"Transmitir\" y entra aquí para ver la pantalla y marcar hallazgos en paralelo.",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                lineHeight = 16.sp
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = uiState.codeInput,
-                                    onValueChange = onCodeChange,
-                                    placeholder = { Text("REV-A1B2C3") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                Button(
-                                    onClick = onJoinByCode,
-                                    enabled = !uiState.isJoiningCode && uiState.codeInput.isNotBlank(),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.height(52.dp)
-                                ) {
-                                    if (uiState.isJoiningCode) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
-                                            strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.onPrimary
-                                        )
-                                    } else {
-                                        Text("Unirse", fontWeight = FontWeight.SemiBold)
-                                    }
+                        } else {
+                            if (uiState.activeSessions.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = "SESIONES ACTIVAS (${uiState.activeSessions.size})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.semantics { heading() }
+                                    )
+                                }
+                                items(uiState.activeSessions, key = { it.id }) { session ->
+                                    ReviewSessionCard(
+                                        session = session,
+                                        onOpen = { onOpenSession(session.id) },
+                                        onPromote = null
+                                    )
                                 }
                             }
-                        }
-                    }
 
-                    if (uiState.error != null) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f))
-                                    .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                                    .padding(12.dp)
-                            ) {
-                                Text(
-                                    text = uiState.error,
-                                    color = MaterialTheme.colorScheme.error,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-                    }
-
-                    if (uiState.isLoading && uiState.sessions.isEmpty()) {
-                        item {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 36.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator()
-                            }
-                        }
-                    } else if (uiState.sessions.isEmpty()) {
-                        item {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
-                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
-                                    .padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Devices,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(36.dp)
-                                )
-                                Text(
-                                    text = "Sin sesiones de revisión aún",
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 15.sp
-                                )
-                                Text(
-                                    text = "Cuando tú o un compañero inicien una Sesión en Vivo desde el widget web, aparecerá aquí lista para conectarte.",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    } else {
-                        if (uiState.activeSessions.isNotEmpty()) {
-                            item {
-                                Text(
-                                    text = "SESIONES ACTIVAS (${uiState.activeSessions.size})",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    letterSpacing = 0.8.sp
-                                )
-                            }
-                            items(uiState.activeSessions, key = { it.id }) { session ->
-                                ReviewSessionCard(
-                                    session = session,
-                                    onOpen = { onOpenSession(session.id) },
-                                    onPromote = null
-                                )
-                            }
-                        }
-
-                        if (uiState.finalizedSessions.isNotEmpty()) {
-                            item {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "LOTES FINALIZADOS (${uiState.finalizedSessions.size})",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    letterSpacing = 0.8.sp
-                                )
-                            }
-                            items(uiState.finalizedSessions, key = { it.id }) { session ->
-                                ReviewSessionCard(
-                                    session = session,
-                                    onOpen = { onOpenSession(session.id) },
-                                    onPromote = if (!session.consolidatedTicketId.isNullOrBlank()) {
-                                        { sessionToPromote = session }
-                                    } else null
-                                )
+                            if (uiState.finalizedSessions.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = "LOTES FINALIZADOS (${uiState.finalizedSessions.size})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .padding(top = KinetySpacing.xs)
+                                            .semantics { heading() }
+                                    )
+                                }
+                                items(uiState.finalizedSessions, key = { it.id }) { session ->
+                                    ReviewSessionCard(
+                                        session = session,
+                                        onOpen = { onOpenSession(session.id) },
+                                        onPromote = if (!session.consolidatedTicketId.isNullOrBlank()) {
+                                            { sessionToPromote = session }
+                                        } else null
+                                    )
+                                }
                             }
                         }
                     }
@@ -339,115 +262,188 @@ fun ReviewHubScreen(
 }
 
 @Composable
+private fun JoinByCodeCard(
+    uiState: ReviewHubUiState,
+    onCodeChange: (String) -> Unit,
+    onJoinByCode: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(KinetyRadius.card)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outline, KinetyRadius.card)
+            .padding(KinetySpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(KinetySpacing.md)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(KinetySpacing.sm)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.CastConnected,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = "Unirse a una sesión por código",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.semantics { heading() }
+            )
+        }
+        Text(
+            text = "Inicia una sesión en vivo desde el widget web de Kinety, pulsa «Transmitir» y entra aquí para ver la pantalla y marcar hallazgos en paralelo.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(KinetySpacing.sm)
+        ) {
+            OutlinedTextField(
+                value = uiState.codeInput,
+                onValueChange = onCodeChange,
+                label = { Text("Código de sesión") },
+                placeholder = { Text("REV-A1B2C3") },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = KinetyMono),
+                modifier = Modifier.weight(1f),
+                shape = KinetyRadius.small
+            )
+            Button(
+                onClick = onJoinByCode,
+                enabled = !uiState.isJoiningCode && uiState.codeInput.isNotBlank(),
+                shape = KinetyRadius.small,
+                modifier = Modifier.heightIn(min = 56.dp)
+            ) {
+                if (uiState.isJoiningCode) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                } else {
+                    Text("Unirse", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ReviewSessionCard(
     session: ReviewSession,
     onOpen: () -> Unit,
     onPromote: (() -> Unit)?
 ) {
-    val liveGreen = Color(0xFF10B981)
+    val semantic = LocalKinetySemantic.current
+    val live = semantic.live
+    val updated = formatRelativeIso(session.updatedAt.ifBlank { session.createdAt })
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.86f))
+            .clip(KinetyRadius.card)
+            .background(MaterialTheme.colorScheme.surface)
             .border(
                 1.dp,
-                if (session.screenSharing) liveGreen.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline,
-                RoundedCornerShape(16.dp)
+                if (session.screenSharing) live.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline,
+                KinetyRadius.card
             )
-            .clickable(onClick = onOpen)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .kinetyClickable(onClickLabel = if (session.isActive) "Conectar" else "Ver lote", onClick = onOpen)
+            .padding(KinetySpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(KinetySpacing.sm)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+        Column(
+            modifier = Modifier.semantics(mergeDescendants = true) { },
+            verticalArrangement = Arrangement.spacedBy(KinetySpacing.sm)
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                Row(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(KinetySpacing.sm)
                 ) {
-                    Text(
-                        text = session.sessionCode,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                if (session.screenSharing) {
-                    Row(
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(liveGreen.copy(alpha = 0.16f))
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            .clip(RoundedCornerShapeSmall)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                            .padding(horizontal = KinetySpacing.sm, vertical = 3.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(liveGreen)
-                        )
                         Text(
-                            text = "Pantalla en vivo",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = liveGreen
+                            text = session.sessionCode,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = KinetyMono),
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
-                } else if (session.isActive) {
-                    Text(
-                        text = "Activa",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF38BDF8)
-                    )
-                } else {
-                    Text(
-                        text = "Finalizada",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+
+                    when {
+                        // El estado en vivo va con texto y punto, no solo con color.
+                        session.screenSharing -> Row(
+                            modifier = Modifier
+                                .clip(KinetyRadius.pill)
+                                .background(live.copy(alpha = 0.16f))
+                                .padding(horizontal = KinetySpacing.sm, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(live))
+                            Text(
+                                text = "En vivo",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
+                        session.isActive -> Text(
+                            text = "Activa",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = semantic.info
+                        )
+
+                        else -> Text(
+                            text = "Finalizada",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
+
+                Text(
+                    text = "${session.items.size} hallazgo${if (session.items.size == 1) "" else "s"}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Text(
-                text = "${session.items.size} hallazgo${if (session.items.size == 1) "" else "s"}",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        Text(
-            text = session.title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        if (session.appName.isNotBlank() || session.pageUrl.isNotBlank()) {
-            Text(
-                text = listOfNotNull(
-                    session.appName.takeIf { it.isNotBlank() },
-                    session.pageUrl.takeIf { it.isNotBlank() }
-                ).joinToString(" · "),
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                text = session.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+
+            val subtitle = listOfNotNull(
+                session.appName.takeIf { it.isNotBlank() },
+                session.pageUrl.takeIf { it.isNotBlank() },
+                updated.takeIf { it.isNotBlank() }
+            ).joinToString(" · ")
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         Row(
@@ -456,24 +452,25 @@ private fun ReviewSessionCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (onPromote != null) {
-                TextButton(onClick = onPromote) {
-                    Icon(Icons.Default.RocketLaunch, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("Promover a Issue", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = onPromote, modifier = Modifier.heightIn(min = KinetySpacing.touchTarget)) {
+                    Icon(Icons.Outlined.RocketLaunch, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(KinetySpacing.xs))
+                    Text("Promover a issue", style = MaterialTheme.typography.labelLarge)
                 }
             }
-            TextButton(onClick = onOpen) {
+            TextButton(onClick = onOpen, modifier = Modifier.heightIn(min = KinetySpacing.touchTarget)) {
                 Text(
                     text = if (session.isActive) "Conectar" else "Ver lote",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
+                    style = MaterialTheme.typography.labelLarge
                 )
-                Spacer(modifier = Modifier.width(4.dp))
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(KinetySpacing.xs))
+                Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
             }
         }
     }
 }
+
+private val RoundedCornerShapeSmall = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
 
 @Composable
 fun PromoteTicketToIssueDialog(
@@ -496,31 +493,32 @@ fun PromoteTicketToIssueDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text("Promover $sessionCode a Issue", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Promover $sessionCode a issue", style = MaterialTheme.typography.titleLarge)
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(KinetySpacing.md)) {
                 Text(
-                    text = "Selecciona el proyecto destino donde se creará la Issue con todos los hallazgos y capturas del lote.",
-                    fontSize = 12.sp,
+                    text = "Elige el proyecto donde se creará la issue con todos los hallazgos y capturas del lote.",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 if (projects.isEmpty()) {
                     Text(
                         text = "No hay proyectos disponibles en este workspace.",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Proyecto", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Proyecto", style = MaterialTheme.typography.labelMedium)
                         projects.take(6).forEach { proj ->
                             val selected = proj.id == selectedProjectId
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .heightIn(min = KinetySpacing.touchTarget)
+                                    .clip(KinetyRadius.small)
                                     .background(
                                         if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                                         else MaterialTheme.colorScheme.surfaceVariant
@@ -528,24 +526,23 @@ fun PromoteTicketToIssueDialog(
                                     .border(
                                         1.dp,
                                         if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                        RoundedCornerShape(10.dp)
+                                        KinetyRadius.small
                                     )
                                     .clickable { selectedProjectId = proj.id }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    .padding(horizontal = KinetySpacing.md, vertical = KinetySpacing.sm),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
                                     text = proj.name,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Text(
                                     text = proj.key,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = KinetyMono),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -554,7 +551,7 @@ fun PromoteTicketToIssueDialog(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Prioridad", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Prioridad", style = MaterialTheme.typography.labelMedium)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -564,7 +561,8 @@ fun PromoteTicketToIssueDialog(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .heightIn(min = KinetySpacing.touchTarget)
+                                    .clip(KinetyRadius.small)
                                     .background(
                                         if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
                                         else MaterialTheme.colorScheme.surfaceVariant
@@ -572,13 +570,13 @@ fun PromoteTicketToIssueDialog(
                                     .border(
                                         1.dp,
                                         if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                        RoundedCornerShape(8.dp)
+                                        KinetyRadius.small
                                     )
                                     .clickable { selectedPriority = key }
-                                    .padding(vertical = 6.dp),
+                                    .padding(vertical = KinetySpacing.sm),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                Text(label, style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }

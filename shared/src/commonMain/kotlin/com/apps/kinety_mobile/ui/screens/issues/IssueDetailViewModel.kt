@@ -45,6 +45,9 @@ data class IssueDetailUiState(
 sealed interface IssueDetailUiEvent {
     data class ShowMessage(val message: String) : IssueDetailUiEvent
     data object IssueDeleted : IssueDetailUiEvent
+
+    /** Estado cambiado: la pantalla ofrece «Deshacer». */
+    data class StatusChanged(val previous: IssueStatus, val current: IssueStatus) : IssueDetailUiEvent
 }
 
 class IssueDetailViewModel(
@@ -68,7 +71,19 @@ class IssueDetailViewModel(
         viewModelScope.launch {
             val userId = repository.userIdFlow.first()
             val remote = repository.authModeFlow.first() != AuthMode.LOCAL
-            val loaded = if (issueId.isNotBlank()) repository.getIssueById(issueId, forceRemote = true) else null
+            // Primero lo guardado en el dispositivo: la pantalla se abre al instante y luego se actualiza.
+            if (_uiState.value.issue == null && issueId.isNotBlank()) {
+                repository.getIssueById(issueId, forceRemote = false)?.let { cached ->
+                    _uiState.update {
+                        it.copy(issue = cached, currentUserId = userId, isRemoteMode = remote, isLoading = false)
+                    }
+                }
+            }
+            val loaded = if (issueId.isNotBlank()) {
+                repository.getIssueById(issueId, forceRemote = true) ?: _uiState.value.issue
+            } else {
+                null
+            }
             if (loaded == null) {
                 _uiState.update {
                     it.copy(
@@ -115,13 +130,31 @@ class IssueDetailViewModel(
         }
     }
 
-    fun updateStatus(newStatus: IssueStatus) {
+    /** Cambio optimista: se ve al instante y se revierte si el servidor lo rechaza. */
+    fun updateStatus(newStatus: IssueStatus) = changeStatus(newStatus, isUndo = false)
+
+    fun undoStatus(previous: IssueStatus) = changeStatus(previous, isUndo = true)
+
+    private fun changeStatus(newStatus: IssueStatus, isUndo: Boolean) {
         val currentIssue = _uiState.value.issue ?: return
+        val previous = currentIssue.status
+        if (previous == newStatus) return
+        _uiState.update { it.copy(issue = currentIssue.copy(status = newStatus)) }
         viewModelScope.launch {
-            repository.updateIssueStatus(currentIssue.id, newStatus)
+            val ok = repository.updateIssueStatus(currentIssue.id, newStatus)
+            if (!ok) {
+                _uiState.update { state -> state.copy(issue = state.issue?.copy(status = previous)) }
+                _events.emit(IssueDetailUiEvent.ShowMessage("No se pudo cambiar el estado. Volvió a ${previous.displayName}."))
+                return@launch
+            }
+            if (!isUndo) _events.emit(IssueDetailUiEvent.StatusChanged(previous, newStatus))
             reload()
-            _events.emit(IssueDetailUiEvent.ShowMessage("Estado cambiado a ${newStatus.displayName}"))
         }
+    }
+
+    fun retry() {
+        _uiState.update { it.copy(isLoading = true) }
+        reload()
     }
 
     fun updatePriority(newPriority: IssuePriority) {

@@ -1,5 +1,7 @@
 package com.apps.kinety_mobile.ui.screens.issues
 
+import com.apps.kinety_mobile.platform.formatRelativeIso
+import com.apps.kinety_mobile.ui.theme.KinetyMono
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,9 +23,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -93,7 +95,7 @@ fun AssigneeSelectorDialog(
                 ) {
                     Text("Sin asignar", fontWeight = if (isUnassigned) FontWeight.Bold else FontWeight.Medium)
                     if (isUnassigned) {
-                        Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     }
                 }
 
@@ -129,7 +131,7 @@ fun AssigneeSelectorDialog(
                             ) {
                                 Text(
                                     text = member.initials.ifBlank { member.name.take(1).uppercase() },
-                                    fontSize = 10.sp,
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = memberColor
                                 )
@@ -138,14 +140,14 @@ fun AssigneeSelectorDialog(
                             Column {
                                 Text(
                                     text = label,
-                                    fontSize = 13.sp,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 if (member.email.isNotBlank()) {
                                     Text(
                                         text = member.email,
-                                        fontSize = 10.5.sp,
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -154,7 +156,7 @@ fun AssigneeSelectorDialog(
                             }
                         }
                         if (selected) {
-                            Icon(Icons.Default.Check, contentDescription = null, tint = memberColor, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.Check, contentDescription = null, tint = memberColor, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -206,7 +208,7 @@ fun PrioritySelectorDialog(
                             )
                         }
                         if (selected) {
-                            Icon(Icons.Default.Check, contentDescription = null, tint = prio.color, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.Check, contentDescription = null, tint = prio.color, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -239,7 +241,7 @@ fun ReviewIssueDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Marcada como revisada", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("Marcada como revisada", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     Switch(checked = reviewed, onCheckedChange = { reviewed = it })
                 }
                 OutlinedTextField(
@@ -289,7 +291,7 @@ fun LabelsManagerDialog(
                 if (projectLabels.isEmpty()) {
                     Text(
                         text = "Aún no hay etiquetas en este proyecto. Crea la primera abajo.",
-                        fontSize = 12.5.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
@@ -318,13 +320,13 @@ fun LabelsManagerDialog(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = label.name,
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (selected) color else MaterialTheme.colorScheme.onSurface
                                 )
                                 if (selected) {
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Icon(Icons.Default.Check, contentDescription = null, tint = color, modifier = Modifier.size(13.dp))
+                                    Icon(Icons.Outlined.Check, contentDescription = null, tint = color, modifier = Modifier.size(13.dp))
                                 }
                             }
                         }
@@ -334,7 +336,7 @@ fun LabelsManagerDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "CREAR NUEVA ETIQUETA",
-                        fontSize = 10.5.sp,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -375,7 +377,7 @@ fun LabelsManagerDialog(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Crear y asignar")
                     }
@@ -435,7 +437,7 @@ fun AddDependencyDialog(
                         ) {
                             Text(
                                 text = label,
-                                fontSize = 11.5.sp,
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -461,7 +463,7 @@ fun AddDependencyDialog(
                     if (filtered.isEmpty()) {
                         Text(
                             text = "No hay otras issues disponibles en este proyecto.",
-                            fontSize = 12.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
@@ -481,15 +483,15 @@ fun AddDependencyDialog(
                             ) {
                                 Text(
                                     text = cand.code,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
+                                    fontFamily = KinetyMono,
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = cand.title,
-                                    fontSize = 12.5.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -531,7 +533,7 @@ fun IssueVersionsDialog(
             } else if (versions.isEmpty()) {
                 Text(
                     text = "Aún no hay versiones anteriores guardadas para este issue.",
-                    fontSize = 13.sp,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
@@ -554,13 +556,13 @@ fun IssueVersionsDialog(
                             Text(
                                 text = v.title,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             if (v.description.isNotBlank()) {
                                 Text(
                                     text = v.description,
-                                    fontSize = 11.5.sp,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 3,
                                     overflow = TextOverflow.Ellipsis
@@ -572,9 +574,9 @@ fun IssueVersionsDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = v.createdAt.take(16).replace("T", " "),
-                                    fontSize = 10.5.sp,
-                                    fontFamily = FontFamily.Monospace,
+                                    text = formatRelativeIso(v.createdAt),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = KinetyMono,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 TextButton(
@@ -583,9 +585,9 @@ fun IssueVersionsDialog(
                                         onDismiss()
                                     }
                                 ) {
-                                    Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Restaurar", fontSize = 12.sp)
+                                    Text("Restaurar", style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         }

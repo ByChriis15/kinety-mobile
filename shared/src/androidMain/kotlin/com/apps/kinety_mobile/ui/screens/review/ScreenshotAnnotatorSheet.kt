@@ -33,14 +33,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Brush
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CropSquare
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.NorthEast
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CropSquare
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.NorthEast
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -89,10 +89,10 @@ import kotlin.math.min
 import kotlin.math.sin
 
 enum class AnnotatorTool(val label: String, val icon: ImageVector) {
-    BOX("Recuadro", Icons.Default.CropSquare),
-    PIN("Pin", Icons.Default.MyLocation),
-    ARROW("Flecha", Icons.Default.NorthEast),
-    DRAW("Trazo", Icons.Default.Brush)
+    BOX("Recuadro", Icons.Outlined.CropSquare),
+    PIN("Pin", Icons.Outlined.MyLocation),
+    ARROW("Flecha", Icons.Outlined.NorthEast),
+    DRAW("Trazo", Icons.Outlined.Brush)
 }
 
 /** Normalized 0..1 coordinates so annotations render crisply at original bitmap resolution. */
@@ -198,7 +198,7 @@ fun ScreenshotAnnotatorDialog(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onDismiss, enabled = !isSubmitting) {
-                            Icon(Icons.Default.Close, contentDescription = "Cerrar")
+                            Icon(Icons.Outlined.Close, contentDescription = "Cerrar")
                         }
                         Column {
                             Text(
@@ -226,13 +226,13 @@ fun ScreenshotAnnotatorDialog(
                                 },
                                 enabled = annotations.isNotEmpty() && !isSubmitting
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Deshacer")
+                                Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Deshacer")
                             }
                             IconButton(
                                 onClick = { annotations.clear() },
                                 enabled = annotations.isNotEmpty() && !isSubmitting
                             ) {
-                                Icon(Icons.Default.DeleteSweep, contentDescription = "Limpiar")
+                                Icon(Icons.Outlined.DeleteSweep, contentDescription = "Limpiar")
                             }
                         }
                     }
@@ -601,7 +601,7 @@ fun ScreenshotAnnotatorDialog(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Enviando a sesión...")
                         } else {
-                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Enviar hallazgo en vivo", fontWeight = FontWeight.SemiBold)
                         }

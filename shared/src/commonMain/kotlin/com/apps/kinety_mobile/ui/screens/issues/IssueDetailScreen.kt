@@ -1,5 +1,26 @@
 package com.apps.kinety_mobile.ui.screens.issues
 
+import androidx.compose.material.icons.outlined.Share
+import com.apps.kinety_mobile.platform.issueWebUrl
+import com.apps.kinety_mobile.platform.ui.rememberShareLauncher
+import kotlinx.coroutines.launch
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import com.apps.kinety_mobile.platform.formatRelativeIso
+import com.apps.kinety_mobile.platform.formatRelativeTime
+import com.apps.kinety_mobile.ui.theme.rememberKinetyHaptics
+import com.apps.kinety_mobile.ui.components.rememberShimmerBrush
+import com.apps.kinety_mobile.ui.components.SkeletonBlock
+import com.apps.kinety_mobile.ui.components.KinetyIllustration
+import com.apps.kinety_mobile.ui.components.KinetyEmptyState
+import com.apps.kinety_mobile.ui.components.showUndo
+import com.apps.kinety_mobile.ui.components.KinetySnackbarHost
+import com.apps.kinety_mobile.ui.theme.KinetyMono
 import com.apps.kinety_mobile.platform.nowMillis
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,29 +44,29 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.AccountTree
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -101,12 +122,15 @@ import com.apps.kinety_mobile.ui.theme.StatusDone
 fun IssueDetailRoute(
     onBack: () -> Unit,
     onEdit: (String) -> Unit,
-    onOpenIssue: (String) -> Unit = {}
+    onOpenIssue: (String) -> Unit = {},
+    workspaceSlug: String? = null
 ) {
+    val share = rememberShareLauncher()
     val uriHandler = LocalUriHandler.current
     val viewModel: IssueDetailViewModel = viewModel(factory = KinetyViewModelFactory.Factory)
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val haptics = rememberKinetyHaptics()
 
     val pickAttachment = rememberFilePicker(imagesOnly = false) { file ->
         if (file != null && file.bytes.isNotEmpty()) {
@@ -119,6 +143,15 @@ fun IssueDetailRoute(
             when (event) {
                 is IssueDetailUiEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
                 IssueDetailUiEvent.IssueDeleted -> onBack()
+                is IssueDetailUiEvent.StatusChanged -> {
+                    if (event.current == IssueStatus.DONE) haptics.confirm() else haptics.tap()
+                    launch {
+                        snackbarHostState.showUndo(
+                            message = "Ahora está en ${event.current.displayName}",
+                            onUndo = { viewModel.undoStatus(event.previous) }
+                        )
+                    }
+                }
             }
         }
     }
@@ -158,7 +191,13 @@ fun IssueDetailRoute(
         onToggleReaction = viewModel::toggleCommentReaction,
         onLoadVersions = viewModel::loadVersions,
         onRestoreVersion = viewModel::restoreVersion,
-        onDeleteIssue = viewModel::deleteIssue
+        onDeleteIssue = viewModel::deleteIssue,
+        onRetry = viewModel::retry,
+        onShare = {
+            uiState.issue?.let { issue ->
+                share("${issue.code} · ${issue.title}", issueWebUrl(issue.id, workspaceSlug))
+            }
+        }
     )
 }
 
@@ -193,7 +232,9 @@ fun IssueDetailScreen(
     onToggleReaction: (String, String) -> Unit,
     onLoadVersions: () -> Unit,
     onRestoreVersion: (String) -> Unit,
-    onDeleteIssue: () -> Unit
+    onDeleteIssue: () -> Unit,
+    onRetry: () -> Unit = {},
+    onShare: () -> Unit = {}
 ) {
     var showStatusDialog by remember { mutableStateOf(false) }
     var showPriorityDialog by remember { mutableStateOf(false) }
@@ -205,18 +246,19 @@ fun IssueDetailScreen(
     var showVersionsDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var activityExpanded by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
 
     val issue = uiState.issue
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { KinetySnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = issue?.code ?: "Detalle",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = KinetyMono,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -229,13 +271,13 @@ fun IssueDetailScreen(
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
-                                        Icons.Default.AutoAwesome,
+                                        Icons.Outlined.AutoAwesome,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(11.dp)
                                     )
                                     Spacer(modifier = Modifier.width(3.dp))
-                                    Text("AI", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                    Text("AI", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
@@ -244,7 +286,7 @@ fun IssueDetailScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Volver",
                             tint = MaterialTheme.colorScheme.onSurface
                         )
@@ -252,21 +294,42 @@ fun IssueDetailScreen(
                 },
                 actions = {
                     if (issue != null) {
-                        if (uiState.isRemoteMode) {
-                            IconButton(
-                                onClick = {
-                                    onLoadVersions()
-                                    showVersionsDialog = true
-                                }
-                            ) {
-                                Icon(Icons.Default.History, contentDescription = "Historial", tint = MaterialTheme.colorScheme.onSurface)
-                            }
-                        }
                         IconButton(onClick = { onEdit(issue.id) }) {
-                            Icon(Icons.Default.Edit, contentDescription = "Editar", tint = MaterialTheme.colorScheme.onSurface)
+                            Icon(Icons.Outlined.Edit, contentDescription = "Editar issue", tint = MaterialTheme.colorScheme.onSurface)
                         }
-                        IconButton(onClick = { showDeleteDialog = true }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
+                        Box {
+                            IconButton(onClick = { showMoreMenu = true }) {
+                                Icon(Icons.Outlined.MoreVert, contentDescription = "Más acciones", tint = MaterialTheme.colorScheme.onSurface)
+                            }
+                            DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Compartir enlace") },
+                                    leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onShare()
+                                    }
+                                )
+                                if (uiState.isRemoteMode) {
+                                    DropdownMenuItem(
+                                        text = { Text("Ver historial de cambios") },
+                                        leadingIcon = { Icon(Icons.Outlined.History, contentDescription = null) },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            onLoadVersions()
+                                            showVersionsDialog = true
+                                        }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("Eliminar issue", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        showDeleteDialog = true
+                                    }
+                                )
+                            }
                         }
                     }
                 },
@@ -275,15 +338,8 @@ fun IssueDetailScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
-        if (uiState.isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-            }
+        if (uiState.isLoading && issue == null) {
+            IssueDetailSkeleton(Modifier.padding(padding))
         } else if (issue == null) {
             Box(
                 modifier = Modifier
@@ -291,7 +347,15 @@ fun IssueDetailScreen(
                     .padding(padding),
                 contentAlignment = Alignment.Center
             ) {
-                Text("El issue no existe o fue eliminado.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                KinetyEmptyState(
+                    title = "No encontramos esta issue",
+                    message = "Puede que se haya eliminado, movido a otro espacio o que no tengas conexión.",
+                    illustration = KinetyIllustration.NoResults,
+                    actionLabel = "Reintentar",
+                    onAction = onRetry,
+                    secondaryLabel = "Volver",
+                    onSecondary = onBack
+                )
             }
         } else {
             val scrollState = rememberScrollState()
@@ -319,18 +383,18 @@ fun IssueDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.AccountTree, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.AccountTree, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "Subtarea de ${issue.parentCode ?: "Issue padre"}",
-                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
                         if (uiState.isRemoteMode) {
                             IconButton(onClick = onUnlinkParent, modifier = Modifier.size(22.dp)) {
-                                Icon(Icons.Default.Close, contentDescription = "Desvincular", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
+                                Icon(Icons.Outlined.Close, contentDescription = "Desvincular", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
                             }
                         }
                     }
@@ -351,12 +415,19 @@ fun IssueDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("ESTADO (Toca)", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("ESTADO", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(modifier = Modifier.height(6.dp))
                             StatusChip(status = issue.status, onClick = { showStatusDialog = true })
                         }
-                        Column(horizontalAlignment = Alignment.End, modifier = Modifier.clickable { showPriorityDialog = true }) {
-                            Text("PRIORIDAD (Toca)", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClickLabel = "Cambiar prioridad", role = Role.Button) { showPriorityDialog = true }
+                                .semantics(mergeDescendants = true) { }
+                                .padding(4.dp)
+                        ) {
+                            Text("PRIORIDAD", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(modifier = Modifier.height(6.dp))
                             PriorityBadge(priority = issue.priority)
                         }
@@ -368,7 +439,8 @@ fun IssueDetailScreen(
                     text = issue.title,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.semantics { heading() }
                 )
 
                 // Chips Strip: Type + Project + Modules + Goal + Due Date
@@ -378,13 +450,13 @@ fun IssueDetailScreen(
                 ) {
                     // Type chip
                     MetaPill(
-                        icon = if (issue.type == IssueType.ISSUE) Icons.Default.BugReport else Icons.Default.AutoAwesome,
+                        icon = if (issue.type == IssueType.ISSUE) Icons.Outlined.BugReport else Icons.Outlined.AutoAwesome,
                         text = issue.type.displayName,
                         tint = MaterialTheme.colorScheme.primary
                     )
                     // Project chip
                     MetaPill(
-                        icon = Icons.Default.Folder,
+                        icon = Icons.Outlined.Folder,
                         text = issue.projectName.ifBlank { "Proyecto" },
                         tint = MaterialTheme.colorScheme.primary
                     )
@@ -402,7 +474,7 @@ fun IssueDetailScreen(
                     }
                     mods.forEach { mod ->
                         MetaPill(
-                            icon = Icons.Default.Layers,
+                            icon = Icons.Outlined.Layers,
                             text = mod.name,
                             tint = parseHexColorOrDefault(mod.color, MaterialTheme.colorScheme.onSurfaceVariant)
                         )
@@ -411,7 +483,7 @@ fun IssueDetailScreen(
                     val goalLabel = issue.goal?.let { "${it.name} (${it.progressPercent}%)" } ?: issue.goalName
                     if (!goalLabel.isNullOrBlank()) {
                         MetaPill(
-                            icon = Icons.Default.Flag,
+                            icon = Icons.Outlined.Flag,
                             text = goalLabel,
                             tint = parseHexColorOrDefault(issue.goal?.color, MaterialTheme.colorScheme.primary)
                         )
@@ -427,7 +499,7 @@ fun IssueDetailScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                Icons.Default.CalendarToday,
+                                Icons.Outlined.CalendarToday,
                                 contentDescription = null,
                                 tint = if (issue.dueDate != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(13.dp)
@@ -435,7 +507,7 @@ fun IssueDetailScreen(
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = issue.dueDate ?: "Sin fecha límite",
-                                fontSize = 11.5.sp,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = if (issue.dueDate != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = FontWeight.Medium
                             )
@@ -453,14 +525,14 @@ fun IssueDetailScreen(
                         DetailSectionTitle("ETIQUETAS (${issue.labels.size})")
                         if (uiState.isRemoteMode) {
                             TextButton(onClick = { showLabelsDialog = true }) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Gestionar", fontSize = 12.sp)
+                                Text("Gestionar", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
                     if (issue.labels.isEmpty()) {
-                        Text("Sin etiquetas asignadas.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Sin etiquetas asignadas.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -478,7 +550,7 @@ fun IssueDetailScreen(
                                 ) {
                                     Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(c))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(label.name, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = c)
+                                    Text(label.name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = c)
                                 }
                             }
                         }
@@ -513,12 +585,12 @@ fun IssueDetailScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Outlined.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Asignado a: ", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Asignado a: ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
                                     text = issue.assigneeName ?: "Sin asignar",
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -528,7 +600,7 @@ fun IssueDetailScreen(
                             if (uiState.currentUserId.isNotBlank() && !isAssignedToMe) {
                                 Text(
                                     text = "Asignarme",
-                                    fontSize = 11.sp,
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier
@@ -541,10 +613,10 @@ fun IssueDetailScreen(
                         }
                         if (!issue.creatorName.isNullOrBlank()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Outlined.Person, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Creado por: ", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(issue.creatorName, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                                Text("Creado por: ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(issue.creatorName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                             }
                         }
                         Row(
@@ -562,7 +634,7 @@ fun IssueDetailScreen(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    Icons.Default.Verified,
+                                    Icons.Outlined.Verified,
                                     contentDescription = null,
                                     tint = if (issue.reviewed) StatusDone else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp)
@@ -571,14 +643,14 @@ fun IssueDetailScreen(
                                 Column {
                                     Text(
                                         text = if (issue.reviewed) "Revisada / Aprobada" else "Pendiente de revisión (Toca)",
-                                        fontSize = 12.sp,
+                                        style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (issue.reviewed) StatusDone else MaterialTheme.colorScheme.onSurface
                                     )
                                     if (issue.reviewNotes.isNotBlank()) {
                                         Text(
                                             text = issue.reviewNotes,
-                                            fontSize = 11.sp,
+                                            style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
@@ -588,11 +660,11 @@ fun IssueDetailScreen(
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Actualizado: ${formatLocalDateTime(issue.updatedAt)}",
-                                fontSize = 11.5.sp,
+                                text = "Actualizada ${formatRelativeTime(issue.updatedAt)}",
+                                style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -626,7 +698,7 @@ fun IssueDetailScreen(
                                             modifier = Modifier.size(26.dp)
                                         ) {
                                             Icon(
-                                                imageVector = if (isDone) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                                imageVector = if (isDone) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                                                 contentDescription = "Completar subtarea",
                                                 tint = if (isDone) StatusDone else MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.size(18.dp)
@@ -635,15 +707,15 @@ fun IssueDetailScreen(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = sub.code,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 11.sp,
+                                            fontFamily = KinetyMono,
+                                            style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = sub.title,
-                                            fontSize = 13.sp,
+                                            style = MaterialTheme.typography.bodyMedium,
                                             color = if (isDone) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                                             textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None,
                                             maxLines = 1,
@@ -665,7 +737,7 @@ fun IssueDetailScreen(
                                 OutlinedTextField(
                                     value = uiState.newSubtaskInput,
                                     onValueChange = onNewSubtaskChange,
-                                    placeholder = { Text("Nueva subtarea…", fontSize = 13.sp) },
+                                    placeholder = { Text("Nueva subtarea…", style = MaterialTheme.typography.bodyMedium) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(10.dp)
@@ -674,7 +746,7 @@ fun IssueDetailScreen(
                                     onClick = onAddSubtask,
                                     enabled = uiState.newSubtaskInput.isNotBlank()
                                 ) {
-                                    Icon(Icons.Default.Add, contentDescription = "Agregar subtarea", tint = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.Outlined.Add, contentDescription = "Agregar subtarea", tint = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
@@ -691,19 +763,19 @@ fun IssueDetailScreen(
                         DetailSectionTitle("DEPENDENCIAS (${issue.blocks.size + issue.blockedBy.size})")
                         if (uiState.isRemoteMode) {
                             TextButton(onClick = { showDependencyDialog = true }) {
-                                Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Vincular", fontSize = 12.sp)
+                                Text("Vincular", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
 
                     if (issue.blockedBy.isEmpty() && issue.blocks.isEmpty()) {
-                        Text("Sin bloqueos ni dependencias.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Sin bloqueos ni dependencias.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (issue.blockedBy.isNotEmpty()) {
-                                Text("Bloqueada por:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
+                                Text("Bloqueada por:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
                                 issue.blockedBy.forEach { ref ->
                                     DependencyRow(
                                         code = ref.code,
@@ -715,7 +787,7 @@ fun IssueDetailScreen(
                                 }
                             }
                             if (issue.blocks.isNotEmpty()) {
-                                Text("Bloquea a:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                                Text("Bloquea a:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                                 issue.blocks.forEach { ref ->
                                     DependencyRow(
                                         code = ref.code,
@@ -746,16 +818,16 @@ fun IssueDetailScreen(
                                 if (uiState.isUploadingAttachment) {
                                     CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                                 } else {
-                                    Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Subir", fontSize = 12.sp)
+                                    Text("Subir", style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         }
                     }
 
                     if (issue.attachments.isEmpty()) {
-                        Text("Sin archivos adjuntos (imágenes o videos).", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Sin archivos adjuntos (imágenes o videos).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             issue.attachments.forEach { att ->
@@ -774,12 +846,12 @@ fun IssueDetailScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Icon(Icons.Default.AttachFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Outlined.AttachFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Column {
                                             Text(
                                                 text = att.filename,
-                                                fontSize = 12.5.sp,
+                                                style = MaterialTheme.typography.bodySmall,
                                                 fontWeight = FontWeight.Medium,
                                                 color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
@@ -787,14 +859,14 @@ fun IssueDetailScreen(
                                             )
                                             Text(
                                                 text = "${formatFileSize(att.sizeBytes)} • ${att.contentType}",
-                                                fontSize = 10.5.sp,
+                                                style = MaterialTheme.typography.labelMedium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }
                                     if (uiState.isRemoteMode) {
                                         IconButton(onClick = { onDeleteAttachment(att.id) }, modifier = Modifier.size(28.dp)) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Eliminar adjunto", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Outlined.Delete, contentDescription = "Eliminar adjunto", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                                         }
                                     }
                                 }
@@ -809,7 +881,7 @@ fun IssueDetailScreen(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     if (uiState.comments.isEmpty()) {
-                        Text("Sé el primero en comentar en este issue.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Sé el primero en comentar en este issue.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             uiState.comments.forEach { comment ->
@@ -836,16 +908,16 @@ fun IssueDetailScreen(
                                                     .background(authorColor.copy(alpha = 0.22f)),
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                Text(comment.authorInitials, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = authorColor)
+                                                Text(comment.authorInitials, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = authorColor)
                                             }
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Column {
-                                                Text(comment.authorName, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                                Text(comment.authorName, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                                 if (comment.createdAt.isNotBlank()) {
                                                     Text(
-                                                        text = comment.createdAt.take(16).replace("T", " "),
-                                                        fontSize = 10.sp,
-                                                        fontFamily = FontFamily.Monospace,
+                                                        text = formatRelativeIso(comment.createdAt),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontFamily = KinetyMono,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
@@ -853,14 +925,14 @@ fun IssueDetailScreen(
                                         }
                                         if (uiState.isRemoteMode && comment.authorId == uiState.currentUserId) {
                                             IconButton(onClick = { onDeleteComment(comment.id) }, modifier = Modifier.size(24.dp)) {
-                                                Icon(Icons.Default.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(15.dp))
+                                                Icon(Icons.Outlined.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(15.dp))
                                             }
                                         }
                                     }
 
                                     Text(
                                         text = comment.body,
-                                        fontSize = 13.sp,
+                                        style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         lineHeight = 19.sp
                                     )
@@ -888,7 +960,7 @@ fun IssueDetailScreen(
                                                         .clickable { onToggleReaction(comment.id, group.emoji) }
                                                         .padding(horizontal = 8.dp, vertical = 3.dp)
                                                 ) {
-                                                    Text("${group.emoji} ${group.count}", fontSize = 11.sp)
+                                                    Text("${group.emoji} ${group.count}", style = MaterialTheme.typography.labelMedium)
                                                 }
                                             }
                                             quickEmojis.filter { e -> comment.reactionGroups.none { it.emoji == e } }.take(3).forEach { emoji ->
@@ -899,7 +971,7 @@ fun IssueDetailScreen(
                                                         .clickable { onToggleReaction(comment.id, emoji) }
                                                         .padding(horizontal = 6.dp, vertical = 3.dp)
                                                 ) {
-                                                    Text(emoji, fontSize = 11.sp)
+                                                    Text(emoji, style = MaterialTheme.typography.labelMedium)
                                                 }
                                             }
                                         }
@@ -919,7 +991,7 @@ fun IssueDetailScreen(
                             OutlinedTextField(
                                 value = uiState.commentInput,
                                 onValueChange = onCommentInputChange,
-                                placeholder = { Text("Escribe un comentario…", fontSize = 13.sp) },
+                                placeholder = { Text("Escribe un comentario…", style = MaterialTheme.typography.bodyMedium) },
                                 maxLines = 4,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp)
@@ -931,7 +1003,7 @@ fun IssueDetailScreen(
                                 if (uiState.isSubmittingComment) {
                                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                 } else {
-                                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Enviar", tint = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Enviar", tint = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
@@ -950,7 +1022,7 @@ fun IssueDetailScreen(
                         ) {
                             DetailSectionTitle("ACTIVIDAD (${issue.activity.size})")
                             Icon(
-                                imageVector = if (activityExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                imageVector = if (activityExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -974,14 +1046,14 @@ fun IssueDetailScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = "${ev.actorName}: ${ev.text}",
-                                                fontSize = 12.sp,
+                                                style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                             if (ev.createdAt.isNotBlank()) {
                                                 Text(
-                                                    text = ev.createdAt.take(16).replace("T", " "),
-                                                    fontSize = 10.sp,
-                                                    fontFamily = FontFamily.Monospace,
+                                                    text = formatRelativeIso(ev.createdAt),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontFamily = KinetyMono,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
@@ -1137,9 +1209,9 @@ private fun DetailCard(content: @Composable () -> Unit) {
 private fun DetailSectionTitle(text: String) {
     Text(
         text = text,
-        fontSize = 11.sp,
+        style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.Bold,
-        fontFamily = FontFamily.Monospace,
+        fontFamily = KinetyMono,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 }
@@ -1160,7 +1232,7 @@ private fun MetaPill(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
             Spacer(modifier = Modifier.width(5.dp))
-            Text(text = text, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
+            Text(text = text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
         }
     }
 }
@@ -1185,15 +1257,15 @@ private fun DependencyRow(
     ) {
         Text(
             text = code,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
+            fontFamily = KinetyMono,
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = title,
-            fontSize = 12.5.sp,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1201,7 +1273,7 @@ private fun DependencyRow(
         )
         if (canRemove) {
             IconButton(onClick = onRemove, modifier = Modifier.size(24.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "Quitar", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                Icon(Icons.Outlined.Close, contentDescription = "Quitar", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
             }
         }
     }
@@ -1212,5 +1284,27 @@ private fun formatFileSize(bytes: Long): String {
         bytes < 1024 -> "$bytes B"
         bytes < 1024 * 1024 -> "${bytes / 1024} KB"
         else -> "${formatOneDecimal(bytes / (1024.0 * 1024.0))} MB"
+    }
+}
+
+/** Skeleton con la forma del detalle: barra de estado, título, chips y tarjetas. */
+@Composable
+private fun IssueDetailSkeleton(modifier: Modifier = Modifier) {
+    val brush = rememberShimmerBrush()
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .semantics { contentDescription = "Cargando issue" },
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        SkeletonBlock(Modifier.fillMaxWidth().height(72.dp), brush, RoundedCornerShape(14.dp))
+        SkeletonBlock(Modifier.fillMaxWidth(0.85f).height(26.dp), brush)
+        SkeletonBlock(Modifier.fillMaxWidth(0.55f).height(26.dp), brush)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(3) { SkeletonBlock(Modifier.width(84.dp).height(26.dp), brush) }
+        }
+        SkeletonBlock(Modifier.fillMaxWidth().height(120.dp), brush, RoundedCornerShape(14.dp))
+        SkeletonBlock(Modifier.fillMaxWidth().height(160.dp), brush, RoundedCornerShape(14.dp))
     }
 }

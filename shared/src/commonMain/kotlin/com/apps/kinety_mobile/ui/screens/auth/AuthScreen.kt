@@ -1,5 +1,6 @@
 package com.apps.kinety_mobile.ui.screens.auth
 
+import com.apps.kinety_mobile.ui.theme.KinetyMono
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,15 +26,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AlternateEmail
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Pin
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.AlternateEmail
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Pin
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -160,8 +161,8 @@ fun AuthScreen(
 
             Text(
                 text = "UN ESPACIO. TODAS TUS IDEAS.",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
+                fontFamily = KinetyMono,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.5.sp,
                 color = MaterialTheme.colorScheme.primary
@@ -216,7 +217,7 @@ fun AuthScreen(
                             Text(
                                 text = "Google",
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -240,7 +241,7 @@ fun AuthScreen(
                             Text(
                                 text = "GitHub",
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -255,7 +256,7 @@ fun AuthScreen(
                         HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outline)
                         Text(
                             text = "  o con correo  ",
-                            fontSize = 11.5.sp,
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outline)
@@ -268,7 +269,7 @@ fun AuthScreen(
                             value = uiState.fullName,
                             onValueChange = onFullNameChange,
                             label = { Text("Nombre completo") },
-                            leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.Outlined.Person, contentDescription = null) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
@@ -278,7 +279,7 @@ fun AuthScreen(
                             value = uiState.username,
                             onValueChange = onUsernameChange,
                             label = { Text("Nombre de usuario") },
-                            leadingIcon = { Icon(Icons.Default.AlternateEmail, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.Outlined.AlternateEmail, contentDescription = null) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
@@ -290,7 +291,7 @@ fun AuthScreen(
                         value = uiState.email,
                         onValueChange = onEmailChange,
                         label = { Text("Correo electrónico") },
-                        leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                        leadingIcon = { Icon(Icons.Outlined.Email, contentDescription = null) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         modifier = Modifier.fillMaxWidth(),
@@ -303,11 +304,11 @@ fun AuthScreen(
                         value = uiState.password,
                         onValueChange = onPasswordChange,
                         label = { Text("Contraseña") },
-                        leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                        leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
                         trailingIcon = {
                             IconButton(onClick = onTogglePasswordVisibility) {
                                 Icon(
-                                    if (uiState.passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    if (uiState.passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                                     contentDescription = null
                                 )
                             }
@@ -336,7 +337,7 @@ fun AuthScreen(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = uiState.pendingVerification.hint,
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(12.dp))
@@ -344,7 +345,7 @@ fun AuthScreen(
                         value = uiState.otpCode,
                         onValueChange = onOtpCodeChange,
                         label = { Text("Código de verificación") },
-                        leadingIcon = { Icon(Icons.Default.Pin, contentDescription = null) },
+                        leadingIcon = { Icon(Icons.Outlined.Pin, contentDescription = null) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
@@ -367,7 +368,7 @@ fun AuthScreen(
                     )
                     Text(
                         text = "Mantener sesión iniciada",
-                        fontSize = 12.5.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -377,7 +378,7 @@ fun AuthScreen(
                     Text(
                         text = uiState.errorMessage,
                         color = MaterialTheme.colorScheme.error,
-                        fontSize = 12.5.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -405,7 +406,7 @@ fun AuthScreen(
                             uiState.isRegisterMode -> "Crear Cuenta"
                             else -> "Entrar a Kinety"
                         }
-                        Text(btnText, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                        Text(btnText, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
 
@@ -422,7 +423,7 @@ fun AuthScreen(
                                 uiState.isRegisterMode -> "¿Ya tienes cuenta? Inicia sesión"
                                 else -> "¿No tienes cuenta? Regístrate"
                             },
-                            fontSize = 12.5.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -433,8 +434,8 @@ fun AuthScreen(
 
             Text(
                 text = "A TU MANERA",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
+                fontFamily = KinetyMono,
+                style = MaterialTheme.typography.labelMedium,
                 letterSpacing = 1.4.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -493,14 +494,14 @@ private fun PasswordRequirementsChecklist(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.CheckCircle,
+                    imageVector = Icons.Outlined.CheckCircle,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
                     text = "Tu contraseña cumple todos los requisitos",
-                    fontSize = 11.5.sp,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -508,7 +509,7 @@ private fun PasswordRequirementsChecklist(
         } else {
             Text(
                 text = "Requisitos de contraseña:",
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -523,14 +524,14 @@ private fun PasswordRequirementsChecklist(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = if (req.isMet) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                        imageVector = if (req.isMet) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                         contentDescription = null,
                         tint = tint,
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
                         text = req.label,
-                        fontSize = 11.5.sp,
+                        style = MaterialTheme.typography.labelMedium,
                         color = tint
                     )
                 }

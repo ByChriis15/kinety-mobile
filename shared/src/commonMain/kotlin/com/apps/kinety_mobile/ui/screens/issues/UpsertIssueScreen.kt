@@ -1,5 +1,31 @@
 package com.apps.kinety_mobile.ui.screens.issues
 
+import com.apps.kinety_mobile.platform.matchesSearch
+import com.apps.kinety_mobile.ui.theme.rememberKinetyHaptics
+import com.apps.kinety_mobile.ui.theme.KinetyMono
+import com.apps.kinety_mobile.ui.theme.KinetyRadius
+import com.apps.kinety_mobile.ui.screens.projects.WebCompactSearchField
+import com.apps.kinety_mobile.ui.components.SkeletonList
+import com.apps.kinety_mobile.ui.components.KinetyConfirmDialog
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.backhandler.BackHandler
 import com.apps.kinety_mobile.platform.formatUtcDate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,16 +49,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.PersonOutline
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -85,12 +111,19 @@ fun UpsertIssueRoute(
     val viewModel: UpsertIssueViewModel = viewModel(factory = KinetyViewModelFactory.Factory)
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    val haptics = rememberKinetyHaptics()
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
             when (event) {
-                UpsertIssueUiEvent.Saved -> onSaved()
+                UpsertIssueUiEvent.Saved -> {
+                    haptics.confirm()
+                    onSaved()
+                }
             }
         }
+    }
+    LaunchedEffect(uiState.errorMessage) {
+        if (uiState.errorMessage != null) haptics.reject()
     }
 
     UpsertIssueScreen(
@@ -114,7 +147,7 @@ fun UpsertIssueRoute(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun UpsertIssueScreen(
     uiState: UpsertIssueUiState,
@@ -139,60 +172,127 @@ fun UpsertIssueScreen(
     var isGoalDropdownExpanded by remember { mutableStateOf(false) }
     var isAssigneeDropdownExpanded by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
+    var showAllStatuses by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    var showDiscardDialog by remember { mutableStateOf(false) }
+
+    // Cambios sin guardar: se compara con lo que había al terminar de cargar.
+    val snapshot = listOf(
+        uiState.title, uiState.description, uiState.priority, uiState.status, uiState.type,
+        uiState.selectedProject?.id, uiState.selectedAssignee?.id, uiState.dueDate,
+        uiState.selectedModuleIds, uiState.selectedLabelIds, uiState.selectedGoal?.id,
+        uiState.reviewed, uiState.reviewNotes
+    )
+    var initialSnapshot by remember { mutableStateOf<List<Any?>?>(null) }
+    LaunchedEffect(uiState.isLoading) {
+        if (!uiState.isLoading && initialSnapshot == null) initialSnapshot = snapshot
+    }
+    val hasUnsavedChanges = initialSnapshot != null && initialSnapshot != snapshot && !uiState.isSaving
+    val requestBack = { if (hasUnsavedChanges) showDiscardDialog = true else onBack() }
+    BackHandler(enabled = hasUnsavedChanges) { showDiscardDialog = true }
+
+    if (showDiscardDialog) {
+        KinetyConfirmDialog(
+            title = if (uiState.isEditMode) "¿Descartar los cambios?" else "¿Descartar la issue?",
+            message = if (uiState.isEditMode) {
+                "Los cambios que hiciste en esta issue no se guardarán."
+            } else {
+                "Lo que escribiste no se guardará."
+            },
+            confirmLabel = "Descartar",
+            dismissLabel = "Seguir editando",
+            destructive = true,
+            onConfirm = onBack,
+            onDismiss = { showDiscardDialog = false }
+        )
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = if (uiState.isEditMode) "Editar Issue" else "Nuevo Issue",
+                        text = if (uiState.isEditMode) "Editar issue" else "Nueva issue",
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = requestBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Volver",
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = if (hasUnsavedChanges) "Cerrar sin guardar" else "Cerrar",
                             tint = MaterialTheme.colorScheme.onSurface
                         )
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = onSave,
-                        enabled = !uiState.isSaving
-                    ) {
-                        if (uiState.isSaving) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "Guardar",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )
         },
+        bottomBar = {
+            // Acción principal fija sobre el teclado: siempre visible mientras escribes.
+            if (!uiState.isLoading) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                        .imePadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                ) {
+                    if (uiState.errorMessage != null) {
+                        Text(
+                            text = uiState.errorMessage,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .padding(bottom = 8.dp)
+                                .semantics { liveRegion = LiveRegionMode.Assertive }
+                        )
+                    }
+                    Button(
+                        onClick = onSave,
+                        enabled = !uiState.isSaving,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        if (uiState.isSaving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = if (uiState.isEditMode) "Guardando…" else "Creando…",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        } else {
+                            Text(
+                                text = if (uiState.isEditMode) "Guardar cambios" else "Crear issue",
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                }
+            }
+        },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
         if (uiState.isLoading) {
-            Box(
+            SkeletonList(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-            }
+                    .padding(padding)
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                count = 4,
+                lines = 1
+            )
         } else {
             val scrollState = rememberScrollState()
 
@@ -216,34 +316,32 @@ fun UpsertIssueScreen(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-                                .clickable(enabled = !uiState.isEditMode) { isProjectDropdownExpanded = true }
+                                .clickable(enabled = !uiState.isEditMode, onClickLabel = "Elegir proyecto", role = Role.Button) { isProjectDropdownExpanded = true }
+                                .heightIn(min = 52.dp)
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = uiState.selectedProject?.let { "${it.name} [${it.key}]" } ?: "Seleccionar Proyecto",
+                                text = uiState.selectedProject?.let { "${it.name} · ${it.key}" } ?: "Elegir proyecto",
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.Medium
                             )
                             if (!uiState.isEditMode) {
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Icons.Outlined.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
 
-                        DropdownMenu(
-                            expanded = isProjectDropdownExpanded,
-                            onDismissRequest = { isProjectDropdownExpanded = false }
-                        ) {
-                            uiState.projects.forEach { proj ->
-                                DropdownMenuItem(
-                                    text = { Text("${proj.name} [${proj.key}]") },
-                                    onClick = {
-                                        onSelectProject(proj)
-                                        isProjectDropdownExpanded = false
-                                    }
-                                )
-                            }
+                        if (isProjectDropdownExpanded) {
+                            ProjectPickerSheet(
+                                projects = uiState.projects,
+                                selectedId = uiState.selectedProject?.id,
+                                onSelect = { proj ->
+                                    onSelectProject(proj)
+                                    isProjectDropdownExpanded = false
+                                },
+                                onDismiss = { isProjectDropdownExpanded = false }
+                            )
                         }
                     }
                 }
@@ -265,13 +363,14 @@ fun UpsertIssueScreen(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(if (isSelected) accent.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant)
                                     .border(1.dp, if (isSelected) accent else MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
-                                    .clickable { onSelectType(t) }
+                                    .selectable(selected = isSelected, role = Role.RadioButton) { onSelectType(t) }
+                                    .heightIn(min = 44.dp)
                                     .padding(vertical = 10.dp, horizontal = 10.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = if (t == IssueType.ISSUE) Icons.Default.BugReport else Icons.Default.AutoAwesome,
+                                    imageVector = if (t == IssueType.ISSUE) Icons.Outlined.BugReport else Icons.Outlined.AutoAwesome,
                                     contentDescription = null,
                                     tint = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp)
@@ -279,7 +378,7 @@ fun UpsertIssueScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = t.displayName,
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -292,9 +391,11 @@ fun UpsertIssueScreen(
                 OutlinedTextField(
                     value = uiState.title,
                     onValueChange = onTitleChange,
-                    label = { Text("Título del issue *") },
-                    placeholder = { Text("Ej: Resolver error al guardar sesión en splash") },
+                    label = { Text("Título *") },
+                    placeholder = { Text("Ej.: El botón Guardar no responde en Ajustes") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -304,7 +405,8 @@ fun UpsertIssueScreen(
                     value = uiState.description,
                     onValueChange = onDescriptionChange,
                     label = { Text("Descripción") },
-                    placeholder = { Text("Detalla el comportamiento esperado, pasos para reproducir...") },
+                    placeholder = { Text("Qué pasa, qué esperabas y cómo reproducirlo") },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     minLines = 4,
                     maxLines = 8,
                     modifier = Modifier.fillMaxWidth(),
@@ -329,13 +431,14 @@ fun UpsertIssueScreen(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(bgColor)
                                     .border(1.dp, borderColor, RoundedCornerShape(8.dp))
-                                    .clickable { onSelectPriority(prio) }
+                                    .selectable(selected = isSelected, role = Role.RadioButton) { onSelectPriority(prio) }
+                                    .heightIn(min = 40.dp)
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = prio.displayName,
-                                    fontSize = 11.5.sp,
+                                    text = (if (isSelected) "✓ " else "") + prio.displayName,
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSelected) prio.color else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -352,7 +455,12 @@ fun UpsertIssueScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        IssueStatus.entries.forEach { st ->
+                        val visibleStatuses = if (uiState.isEditMode || showAllStatuses) {
+                            IssueStatus.entries
+                        } else {
+                            IssueStatus.entries.filter { it == IssueStatus.BACKLOG || it == IssueStatus.TODO || it == uiState.status }
+                        }
+                        visibleStatuses.forEach { st ->
                             val isSelected = uiState.status == st
                             val bgColor = if (isSelected) st.color.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant
                             val borderColor = if (isSelected) st.color else MaterialTheme.colorScheme.outline
@@ -362,16 +470,22 @@ fun UpsertIssueScreen(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(bgColor)
                                     .border(1.dp, borderColor, RoundedCornerShape(8.dp))
-                                    .clickable { onSelectStatus(st) }
+                                    .selectable(selected = isSelected, role = Role.RadioButton) { onSelectStatus(st) }
+                                    .heightIn(min = 40.dp)
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = st.displayName,
-                                    fontSize = 11.5.sp,
+                                    text = (if (isSelected) "✓ " else "") + st.displayName,
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSelected) st.color else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                        }
+                        if (!uiState.isEditMode && !showAllStatuses) {
+                            TextButton(onClick = { showAllStatuses = true }, modifier = Modifier.heightIn(min = 40.dp)) {
+                                Text("Más estados", style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -379,7 +493,7 @@ fun UpsertIssueScreen(
 
                 // Due Date Picker Row
                 Column {
-                    SectionLabel("FECHA LÍMITE (Opcional)")
+                    SectionLabel("FECHA LÍMITE (OPCIONAL)")
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         modifier = Modifier
@@ -394,7 +508,7 @@ fun UpsertIssueScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.CalendarToday,
+                                imageVector = Icons.Outlined.CalendarToday,
                                 contentDescription = null,
                                 tint = if (uiState.dueDate != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
@@ -404,7 +518,7 @@ fun UpsertIssueScreen(
                                 text = uiState.dueDate ?: "Sin fecha límite",
                                 color = if (uiState.dueDate != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = FontWeight.Medium,
-                                fontSize = 14.sp
+                                style = MaterialTheme.typography.bodyMedium
                             )
                         }
                         if (uiState.dueDate != null) {
@@ -413,7 +527,7 @@ fun UpsertIssueScreen(
                                 modifier = Modifier.size(24.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Close,
+                                    imageVector = Icons.Outlined.Close,
                                     contentDescription = "Quitar fecha",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp)
@@ -453,7 +567,7 @@ fun UpsertIssueScreen(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = mod.name,
-                                        fontSize = 12.sp,
+                                        style = MaterialTheme.typography.bodySmall,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isSelected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -482,7 +596,7 @@ fun UpsertIssueScreen(
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
-                                        imageVector = Icons.Default.Flag,
+                                        imageVector = Icons.Outlined.Flag,
                                         contentDescription = null,
                                         tint = if (uiState.selectedGoal != null) {
                                             parseHexColorOrDefault(uiState.selectedGoal.color, MaterialTheme.colorScheme.primary)
@@ -496,7 +610,7 @@ fun UpsertIssueScreen(
                                         fontWeight = FontWeight.Medium
                                     )
                                 }
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Icons.Outlined.ArrowDropDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             DropdownMenu(
                                 expanded = isGoalDropdownExpanded,
@@ -553,7 +667,7 @@ fun UpsertIssueScreen(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = label.name,
-                                        fontSize = 11.5.sp,
+                                        style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isSelected) labelColor else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -576,7 +690,7 @@ fun UpsertIssueScreen(
                         if (uiState.currentUserId.isNotBlank() && !isAssignedToMe) {
                             Text(
                                 text = "Asignarme a mí",
-                                fontSize = 11.5.sp,
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
@@ -619,7 +733,7 @@ fun UpsertIssueScreen(
                                     ) {
                                         Text(
                                             text = assignee.initials.ifBlank { assignee.name.take(1).uppercase() },
-                                            fontSize = 11.sp,
+                                            style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = memberColor
                                         )
@@ -630,19 +744,19 @@ fun UpsertIssueScreen(
                                             text = assignee.name,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             fontWeight = FontWeight.Medium,
-                                            fontSize = 14.sp
+                                            style = MaterialTheme.typography.bodyMedium
                                         )
                                         if (assignee.email.isNotBlank()) {
                                             Text(
                                                 text = assignee.email,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontSize = 11.sp
+                                                style = MaterialTheme.typography.labelMedium
                                             )
                                         }
                                     }
                                 } else {
                                     Icon(
-                                        imageVector = Icons.Default.PersonOutline,
+                                        imageVector = Icons.Outlined.PersonOutline,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp)
@@ -656,7 +770,7 @@ fun UpsertIssueScreen(
                                 }
                             }
                             Icon(
-                                Icons.Default.ArrowDropDown,
+                                Icons.Outlined.ArrowDropDown,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -687,7 +801,7 @@ fun UpsertIssueScreen(
                                             ) {
                                                 Text(
                                                     text = member.initials.ifBlank { member.name.take(1).uppercase() },
-                                                    fontSize = 10.sp,
+                                                    style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.Bold,
                                                     color = memberColor
                                                 )
@@ -695,11 +809,11 @@ fun UpsertIssueScreen(
                                             Spacer(modifier = Modifier.width(10.dp))
                                             Column {
                                                 val displayName = if (member.id == uiState.currentUserId) "${member.name} (Tú)" else member.name
-                                                Text(displayName, fontWeight = FontWeight.Medium, fontSize = 13.5.sp)
+                                                Text(displayName, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
                                                 if (member.email.isNotBlank()) {
                                                     Text(
                                                         member.email,
-                                                        fontSize = 11.sp,
+                                                        style = MaterialTheme.typography.labelMedium,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
@@ -734,7 +848,7 @@ fun UpsertIssueScreen(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    imageVector = Icons.Default.Verified,
+                                    imageVector = Icons.Outlined.Verified,
                                     contentDescription = null,
                                     tint = if (uiState.reviewed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
@@ -743,7 +857,7 @@ fun UpsertIssueScreen(
                                 Text(
                                     text = "Marcada como revisada",
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.5.sp,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
@@ -767,42 +881,7 @@ fun UpsertIssueScreen(
                     }
                 }
 
-                if (uiState.errorMessage != null) {
-                    Text(
-                        text = uiState.errorMessage,
-                        color = MaterialTheme.colorScheme.error,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Button(
-                    onClick = onSave,
-                    enabled = !uiState.isSaving,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) {
-                    if (uiState.isSaving) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    } else {
-                        Text(
-                            text = if (uiState.isEditMode) "Actualizar Issue" else "Crear Issue",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(40.dp))
+                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }
@@ -835,8 +914,95 @@ fun UpsertIssueScreen(
 private fun SectionLabel(text: String) {
     Text(
         text = text,
-        fontSize = 11.sp,
+        style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
+}
+
+/** Selector de proyecto en hoja inferior, con búsqueda cuando hay muchos. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProjectPickerSheet(
+    projects: List<Project>,
+    selectedId: String?,
+    onSelect: (Project) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(projects, query) {
+        projects.filter { matchesSearch(it.name, query) || matchesSearch(it.key, query) }
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        shape = KinetyRadius.sheet
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+            Text(
+                "Elegir proyecto",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() }
+            )
+            if (projects.size > 6) {
+                Spacer(modifier = Modifier.height(12.dp))
+                WebCompactSearchField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = "Buscar proyecto",
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            if (filtered.isEmpty()) {
+                Text(
+                    "Ningún proyecto coincide con «$query».",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 16.dp)
+                )
+            }
+            LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                items(filtered, key = { it.id }) { proj ->
+                    val isSelected = proj.id == selectedId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .selectable(selected = isSelected, role = Role.RadioButton) { onSelect(proj) }
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(parseHexColorOrDefault(proj.color, MaterialTheme.colorScheme.primary))
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            proj.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            proj.key,
+                            fontFamily = KinetyMono,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (isSelected) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(Icons.Outlined.Check, contentDescription = "Seleccionado", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

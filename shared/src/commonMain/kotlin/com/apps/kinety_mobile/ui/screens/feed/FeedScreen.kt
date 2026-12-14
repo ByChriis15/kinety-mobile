@@ -1,5 +1,31 @@
 package com.apps.kinety_mobile.ui.screens.feed
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ModalBottomSheet
+import com.apps.kinety_mobile.data.model.Issue
+import com.apps.kinety_mobile.ui.theme.KinetyRadius
+import com.apps.kinety_mobile.ui.components.IssueStatusIcon
+import com.apps.kinety_mobile.ui.components.KinetyIllustration
+import com.apps.kinety_mobile.ui.components.KinetyEmptyState
+import com.apps.kinety_mobile.ui.components.SkeletonList
+import com.apps.kinety_mobile.ui.components.KinetyPrimaryPillButton
+import com.apps.kinety_mobile.ui.components.KinetySnackbarHost
+import com.apps.kinety_mobile.ui.components.showUndo
+import com.apps.kinety_mobile.ui.components.KinetyCelebrationHost
+import com.apps.kinety_mobile.ui.components.rememberCelebrationState
+import com.apps.kinety_mobile.ui.components.CelebrationState
+import com.apps.kinety_mobile.ui.theme.KinetyMono
 import com.apps.kinety_mobile.ui.components.FloatingBarScreenInsets
 import com.apps.kinety_mobile.ui.components.floatingBarBottomPadding
 import androidx.compose.animation.AnimatedVisibility
@@ -32,11 +58,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -88,16 +114,35 @@ fun FeedRoute(
     val viewModel: FeedViewModel = viewModel(factory = KinetyViewModelFactory.Factory)
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val celebration = rememberCelebrationState()
 
     LaunchedEffect(Unit) {
         viewModel.snackbarMessages.collect { message ->
             snackbarHostState.showSnackbar(message)
         }
     }
+    LaunchedEffect(Unit) {
+        viewModel.statusChanges.collect { change ->
+            if (change.clearedActiveWork) {
+                celebration.celebrate("Todo al día", "No te quedan issues por hacer ni en progreso.")
+            }
+            launch {
+                snackbarHostState.showUndo(
+                    message = change.message,
+                    onUndo = {
+                        viewModel.changeStatus(change.issue.copy(status = change.newStatus), change.previous, isUndo = true)
+                    }
+                )
+            }
+        }
+    }
 
     FeedScreen(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
+        celebration = celebration,
+        onChangeStatus = viewModel::changeStatus,
+        onClearFilters = viewModel::clearFilters,
         onSelectProject = viewModel::selectProject,
         onSelectStatusFilter = viewModel::selectStatusFilter,
         onToggleKpiStatus = viewModel::toggleKpiStatus,
@@ -116,6 +161,9 @@ fun FeedRoute(
 fun FeedScreen(
     uiState: FeedUiState,
     snackbarHostState: SnackbarHostState,
+    celebration: CelebrationState,
+    onChangeStatus: (Issue, IssueStatus) -> Unit,
+    onClearFilters: () -> Unit,
     onSelectProject: (String?) -> Unit,
     onSelectStatusFilter: (String) -> Unit,
     onToggleKpiStatus: (IssueStatus) -> Unit,
@@ -143,18 +191,13 @@ fun FeedScreen(
         }
     }
 
-    val filterTabs = listOf(
-        "all" to "Todas",
-        IssueStatus.BACKLOG.rawValue to "Backlog",
-        IssueStatus.TODO.rawValue to "Por hacer",
-        IssueStatus.IN_PROGRESS.rawValue to "En progreso",
-        IssueStatus.DONE.rawValue to "Hecho",
-        IssueStatus.CANCELLED.rawValue to "Cancelado"
-    )
+    // Menú contextual (pulsación larga) sobre una issue.
+    var menuIssue by remember { mutableStateOf<Issue?>(null) }
+    val hasFilters = uiState.searchQuery.isNotBlank() || uiState.selectedStatusFilter != "all"
 
     KinetyBackdrop {
         Scaffold(
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = { KinetySnackbarHost(snackbarHostState, bottomOffset = 76.dp) },
             containerColor = Color.Transparent,
             contentWindowInsets = FloatingBarScreenInsets
         ) { padding ->
@@ -175,8 +218,9 @@ fun FeedScreen(
                         WorkspaceBadgePill(name = uiState.activeWorkspace?.name ?: "Kinety")
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Mi Trabajo",
+                            text = "Mi trabajo",
                             style = MaterialTheme.typography.headlineMedium,
+                            modifier = Modifier.semantics { heading() },
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground
                         )
@@ -187,19 +231,13 @@ fun FeedScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         KinetyHeaderIconButton(
-                            icon = if (uiState.isCompactView) Icons.Outlined.ViewAgenda else Icons.AutoMirrored.Rounded.FormatListBulleted,
-                            contentDescription = if (uiState.isCompactView) "Vista tarjetas" else "Vista lista agrupada",
+                            icon = if (uiState.isCompactView) Icons.Outlined.ViewAgenda else Icons.AutoMirrored.Outlined.FormatListBulleted,
+                            contentDescription = if (uiState.isCompactView) "Cambiar a vista de tarjetas" else "Cambiar a lista agrupada por estado",
                             onClick = onToggleCompactView
                         )
-                        KinetyHeaderIconButton(
-                            icon = Icons.Default.Sync,
-                            contentDescription = "Sincronizar",
-                            onClick = onSync
-                        )
-                        KinetyHeaderIconButton(
-                            icon = Icons.Default.Add,
-                            contentDescription = "Nueva Issue",
-                            isPrimary = true,
+                        KinetyPrimaryPillButton(
+                            icon = Icons.Outlined.Add,
+                            label = "Nueva issue",
                             onClick = onCreateIssueClick
                         )
                     }
@@ -230,12 +268,13 @@ fun FeedScreen(
                             .background(accent.copy(alpha = 0.14f))
                             .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
                             .clickable(enabled = uiState.isOnline && !uiState.isSyncing) { onSync() }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = if (isOffline) Icons.Default.CloudOff else Icons.Default.CloudUpload,
+                            imageVector = if (isOffline) Icons.Outlined.CloudOff else Icons.Outlined.CloudUpload,
                             contentDescription = null,
                             tint = accent,
                             modifier = Modifier.size(16.dp)
@@ -243,13 +282,13 @@ fun FeedScreen(
                         Text(
                             text = when {
                                 isOffline && uiState.pendingOpsCount > 0 ->
-                                    "Sin conexión • ${uiState.pendingOpsCount} cambio(s) en cola (se subirán al reconectar)"
+                                    "Sin conexión. ${pendingChangesText(uiState.pendingOpsCount)} se subirán al reconectar"
                                 isOffline ->
-                                    "Modo sin conexión • Mostrando caché local"
+                                    "Sin conexión. Ves lo último guardado y puedes seguir trabajando"
                                 else ->
-                                    "Sincronizando ${uiState.pendingOpsCount} cambio(s) pendiente(s)… (toca para forzar)"
+                                    "Subiendo ${pendingChangesText(uiState.pendingOpsCount).lowercase()}… Toca para reintentar ahora"
                             },
-                            fontSize = 11.5.sp,
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Medium,
                             color = accent
                         )
@@ -310,7 +349,7 @@ fun FeedScreen(
                         modifier = Modifier.weight(1f)
                     )
                     KinetyKpiTile(
-                        label = "En curso",
+                        label = "En progreso",
                         count = uiState.inProgressCount,
                         accentColor = StatusInProgress,
                         isSelected = uiState.selectedStatusFilter == IssueStatus.IN_PROGRESS.rawValue,
@@ -318,7 +357,7 @@ fun FeedScreen(
                         modifier = Modifier.weight(1f)
                     )
                     KinetyKpiTile(
-                        label = "Hechas",
+                        label = "Hecho",
                         count = uiState.doneCount,
                         accentColor = StatusDone,
                         isSelected = uiState.selectedStatusFilter == IssueStatus.DONE.rawValue,
@@ -343,43 +382,34 @@ fun FeedScreen(
                     )
                     Text(
                         text = "${uiState.totalFilteredCount} issues",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.5.sp,
+                        fontFamily = KinetyMono,
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                // State Filter Pills
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(filterTabs) { (key, label) ->
-                        val isSelected = uiState.selectedStatusFilter == key
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    if (isSelected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surfaceVariant
-                                )
-                                .border(
-                                    1.dp,
-                                    if (isSelected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.outline,
-                                    RoundedCornerShape(50)
-                                )
-                                .clickable { onSelectStatusFilter(key) }
-                                .padding(horizontal = 13.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                fontSize = 11.5.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                // Filtro activo: se dice en texto y se quita con un toque (los contadores de arriba filtran).
+                AnimatedVisibility(visible = hasFilters) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val statusName = IssueStatus.entries.firstOrNull { it.rawValue == uiState.selectedStatusFilter }?.displayName
+                        val parts = listOfNotNull(
+                            statusName?.let { "Estado: $it" },
+                            uiState.searchQuery.takeIf { it.isNotBlank() }?.let { "«${it.trim()}»" }
+                        )
+                        Text(
+                            text = "Filtrando por " + parts.joinToString(" · "),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2
+                        )
+                        TextButton(onClick = onClearFilters, modifier = Modifier.heightIn(min = 44.dp)) {
+                            Text("Quitar filtros", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -387,55 +417,34 @@ fun FeedScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 if (uiState.displayedIssues.isEmpty() && (uiState.isLoadingIssues || uiState.isSyncing)) {
-                    Column(
+                    SkeletonList(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 20.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        repeat(4) { IssueSkeletonCard() }
-                    }
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        count = 5
+                    )
+                } else if (uiState.displayedIssues.isEmpty() && hasFilters) {
+                    KinetyEmptyState(
+                        title = "Sin resultados",
+                        message = if (uiState.searchQuery.isNotBlank()) {
+                            "Ninguna issue coincide con «${uiState.searchQuery.trim()}». Revisa la palabra o quita los filtros."
+                        } else {
+                            "No tienes issues en este estado."
+                        },
+                        illustration = KinetyIllustration.NoResults,
+                        actionLabel = "Quitar filtros",
+                        onAction = onClearFilters
+                    )
                 } else if (uiState.displayedIssues.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 32.dp, vertical = 40.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                KinetyFoxLogo(
-                                    linesColor = MaterialTheme.colorScheme.primary,
-                                    facetsColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-                                    modifier = Modifier.size(36.dp)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            Text(
-                                text = "Sin issues en este segmento",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            Text(
-                                text = "Prueba otro proyecto o filtro, o crea una issue con (+).",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    KinetyEmptyState(
+                        title = if (uiState.selectedProjectId != null) "Nada asignado en este proyecto" else "No tienes issues asignadas",
+                        message = "Aquí verás las issues asignadas a ti, agrupadas por estado. Crea una o pídele a Carion que te ayude a organizarte.",
+                        illustration = KinetyIllustration.EmptyList,
+                        actionLabel = "Crear issue",
+                        onAction = onCreateIssueClick,
+                        secondaryLabel = if (uiState.selectedProjectId != null) "Ver todos los proyectos" else null,
+                        onSecondary = if (uiState.selectedProjectId != null) ({ onSelectProject(null) }) else null
+                    )
                 } else {
                     PullToRefreshBox(
                         isRefreshing = uiState.isSyncing,
@@ -464,14 +473,19 @@ fun FeedScreen(
                                         isCollapsed = status in uiState.collapsedStatuses,
                                         onToggleCollapse = { onToggleStatusCollapse(status) },
                                         onIssueClick = onIssueClick,
-                                        showProjectSubtitle = uiState.selectedProjectId == null
+                                        showProjectSubtitle = uiState.selectedProjectId == null,
+                                        onIssueLongClick = { menuIssue = it },
+                                        highlightQuery = uiState.searchQuery
                                     )
                                 }
                             } else {
                                 items(items = uiState.displayedIssues, key = { it.id }) { issue ->
                                     IssueCard(
                                         issue = issue,
-                                        onClick = { onIssueClick(issue.id) }
+                                        onClick = { onIssueClick(issue.id) },
+                                        onLongClick = { menuIssue = issue },
+                                        highlightQuery = uiState.searchQuery,
+                                        modifier = Modifier.animateItem()
                                     )
                                 }
                             }
@@ -486,8 +500,8 @@ fun FeedScreen(
                                     ) {
                                         Text(
                                             text = "Cargando más (${uiState.displayedIssues.size} de ${uiState.totalFilteredCount})…",
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 11.sp,
+                                            fontFamily = KinetyMono,
+                                            style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -498,6 +512,95 @@ fun FeedScreen(
                 }
             }
         }
+        menuIssue?.let { issue ->
+            IssueQuickActionsSheet(
+                issue = issue,
+                onOpen = { menuIssue = null; onIssueClick(issue.id) },
+                onChangeStatus = { status -> menuIssue = null; onChangeStatus(issue, status) },
+                onDismiss = { menuIssue = null }
+            )
+        }
+        KinetyCelebrationHost(celebration)
+    }
+}
+
+private fun pendingChangesText(count: Int): String =
+    if (count == 1) "1 cambio pendiente" else "$count cambios pendientes"
+
+/**
+ * Acciones rápidas de una issue (pulsación larga en la lista): abrir y cambiar de estado.
+ * Es la alternativa visible a los gestos; el cambio ofrece «Deshacer».
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun IssueQuickActionsSheet(
+    issue: Issue,
+    onOpen: () -> Unit,
+    onChangeStatus: (IssueStatus) -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        shape = KinetyRadius.sheet
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+            Text(
+                text = issue.code,
+                fontFamily = KinetyMono,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = issue.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() }
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            QuickActionRow(icon = Icons.AutoMirrored.Outlined.OpenInNew, label = "Abrir issue", onClick = onOpen)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "MOVER A",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 6.dp)
+            )
+            IssueStatus.entries.filter { it != issue.status }.forEach { status ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button) { onChangeStatus(status) }
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IssueStatusIcon(status = status, size = 18.dp)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(status.displayName, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickActionRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -535,7 +638,7 @@ private fun ProjectSegmentChip(
         Spacer(modifier = Modifier.width(7.dp))
         Text(
             text = label,
-            fontSize = 12.sp,
+            style = MaterialTheme.typography.bodySmall,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
             color = if (isSelected) MaterialTheme.colorScheme.onBackground
             else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -546,64 +649,11 @@ private fun ProjectSegmentChip(
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = keyBadge,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = KinetyMono,
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (isSelected) dotColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
             )
         }
-    }
-}
-
-@Composable
-private fun IssueSkeletonCard() {
-    val transition = rememberInfiniteTransition(label = "skeleton")
-    val alpha by transition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.75f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-        label = "skeletonAlpha"
-    )
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .alpha(alpha)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                modifier = Modifier
-                    .width(56.dp)
-                    .height(14.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(MaterialTheme.colorScheme.outline)
-            )
-            Box(
-                modifier = Modifier
-                    .width(80.dp)
-                    .height(14.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(MaterialTheme.colorScheme.outline)
-            )
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.82f)
-                .height(16.dp)
-                .clip(RoundedCornerShape(5.dp))
-                .background(MaterialTheme.colorScheme.outline)
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.45f)
-                .height(12.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(MaterialTheme.colorScheme.outline)
-        )
     }
 }

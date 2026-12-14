@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 
 data class MainUiState(
     val themeMode: AppThemeMode = AppThemeMode.MERLOT_NOIR,
+    val hapticsEnabled: Boolean = true,
     val isLoggedIn: Boolean = false,
     val workspaces: List<Workspace> = emptyList(),
     val activeWorkspace: Workspace? = null,
@@ -124,10 +125,12 @@ class MainViewModel(
     val uiState: StateFlow<MainUiState> = combine(
         sessionSnapshot,
         activitySnapshot,
-        chromeState
-    ) { session, activity, chrome ->
+        chromeState,
+        repository.hapticsEnabledFlow
+    ) { session, activity, chrome, hapticsEnabled ->
         MainUiState(
             themeMode = session.themeMode,
+            hapticsEnabled = hapticsEnabled,
             isLoggedIn = session.isLoggedIn,
             workspaces = session.workspaces,
             activeWorkspace = session.activeWorkspace,
@@ -201,6 +204,14 @@ class MainViewModel(
         viewModelScope.launch {
             repository.refreshAgentPreferences()
         }
+    }
+
+    /** Un enlace web trae la clave del proyecto (`KIN`); la app navega por id. */
+    suspend fun resolveProjectId(idOrKey: String): String? {
+        val projects = repository.projectsFlow.value
+        projects.firstOrNull { it.id == idOrKey }?.let { return it.id }
+        projects.firstOrNull { it.key.equals(idOrKey, ignoreCase = true) }?.let { return it.id }
+        return repository.getProjectById(idOrKey)?.id
     }
 
     fun closeCarion() {

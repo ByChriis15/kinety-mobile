@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.apps.kinety_mobile.data.model.Project
 import com.apps.kinety_mobile.data.model.ReviewSession
 import com.apps.kinety_mobile.data.repository.KinetyRepository
+import com.apps.kinety_mobile.platform.nowMillis
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -22,6 +23,9 @@ data class ReviewHubUiState(
     val sessions: List<ReviewSession> = emptyList(),
     val projects: List<Project> = emptyList(),
     val workspaceName: String = "",
+    val isRefreshing: Boolean = false,
+    val isOffline: Boolean = false,
+    val lastUpdatedMillis: Long? = null,
     val error: String? = null
 ) {
     val activeSessions: List<ReviewSession>
@@ -53,6 +57,11 @@ class ReviewHubViewModel(
             }
         }
         viewModelScope.launch {
+            repository.isOnlineFlow.collect { online ->
+                _uiState.update { it.copy(isOffline = !online) }
+            }
+        }
+        viewModelScope.launch {
             repository.activeWorkspaceFlow.collect { ws ->
                 _uiState.update { it.copy(workspaceName = ws?.name ?: "") }
                 refresh()
@@ -66,14 +75,24 @@ class ReviewHubViewModel(
 
     fun refresh() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
+            // Las sesiones que ya se ven se quedan mientras se actualiza; el esqueleto solo sale la primera vez.
+            _uiState.update { it.copy(isLoading = it.sessions.isEmpty(), isRefreshing = true, error = null) }
             val result = repository.listReviewSessions()
             result.onSuccess { list ->
-                _uiState.update { it.copy(isLoading = false, sessions = list, error = null) }
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        sessions = list,
+                        error = null,
+                        lastUpdatedMillis = nowMillis()
+                    )
+                }
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
                         isLoading = false,
+                        isRefreshing = false,
                         error = err.message ?: "No se pudieron cargar las sesiones de revisión"
                     )
                 }
