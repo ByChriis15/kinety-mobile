@@ -10,7 +10,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.remember
 import com.apps.kinety_mobile.platform.ui.SystemBarsEffect
+import com.apps.kinety_mobile.platform.ui.rememberReduceMotion
 
 enum class AppThemeMode(
     val displayName: String,
@@ -295,10 +297,19 @@ fun KinetyTheme(
 
     SystemBarsEffect(isDark)
 
-    CompositionLocalProvider(LocalKinetyColors provides palette.extra) {
+    val fonts = rememberKinetyFonts()
+    val typography = remember(fonts) { kinetyTypography(fonts.sans) }
+    val reduceMotion = rememberReduceMotion()
+
+    CompositionLocalProvider(
+        LocalKinetyColors provides palette.extra,
+        LocalKinetyFonts provides fonts,
+        LocalKinetySemantic provides semanticColorsFor(isDark),
+        LocalReduceMotion provides reduceMotion
+    ) {
         MaterialTheme(
             colorScheme = palette.colorScheme,
-            typography = Typography,
+            typography = typography,
             content = content
         )
     }

@@ -42,6 +42,7 @@ kotlin {
             implementation(compose.foundation)
             implementation(compose.material3)
             implementation(compose.ui)
+            implementation(libs.jb.compose.ui.backhandler)
             implementation(compose.materialIconsExtended)
             implementation(compose.components.resources)
             implementation(compose.components.uiToolingPreview)
@@ -75,4 +76,10 @@ kotlin {
             implementation("org.json:json:20260814")
         }
     }
+}
+
+compose.resources {
+    packageOfResClass = "com.apps.kinety_mobile.resources"
+    publicResClass = false
+    generateResClass = always
 }
