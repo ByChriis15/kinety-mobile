@@ -3,6 +3,7 @@ package com.apps.kinety_mobile.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -85,7 +86,7 @@ fun StatusSelectorDialog(
                             text = status.displayName,
                             color = if (isSelected) status.color else MaterialTheme.colorScheme.onSurface,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            fontSize = 14.sp
+                            style = MaterialTheme.typography.bodyMedium
                         )
                     }
                 }
@@ -102,13 +103,21 @@ fun StatusSelectorDialog(
     )
 }
 
+/**
+ * Confirmación con la consecuencia dicha en claro y el verbo en el botón («Eliminar», «Cerrar sesión»).
+ * [destructive] pinta la acción en rojo y avisa con háptica de error.
+ */
 @Composable
-fun ConfirmDeleteDialog(
+fun KinetyConfirmDialog(
     title: String,
     message: String,
+    confirmLabel: String,
     onConfirm: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    destructive: Boolean = false,
+    dismissLabel: String = "Cancelar"
 ) {
+    val haptics = com.apps.kinety_mobile.ui.theme.rememberKinetyHaptics()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -116,7 +125,7 @@ fun ConfirmDeleteDialog(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.error
+                color = MaterialTheme.colorScheme.onSurface
             )
         },
         text = {
@@ -129,21 +138,48 @@ fun ConfirmDeleteDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    if (destructive) haptics.reject() else haptics.confirm()
                     onConfirm()
                     onDismiss()
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                colors = if (destructive) {
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                } else {
+                    ButtonDefaults.buttonColors()
+                },
+                modifier = Modifier.heightIn(min = 48.dp)
             ) {
-                Text("Eliminar", color = MaterialTheme.colorScheme.onError)
+                Text(confirmLabel, style = MaterialTheme.typography.labelLarge)
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
-                Text("Cancelar", color = MaterialTheme.colorScheme.onSurface)
+            OutlinedButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(dismissLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
             }
         },
         containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(20.dp)
+    )
+}
+
+@Composable
+fun ConfirmDeleteDialog(
+    title: String,
+    message: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    confirmLabel: String = "Eliminar"
+) {
+    KinetyConfirmDialog(
+        title = title,
+        message = message,
+        confirmLabel = confirmLabel,
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+        destructive = true
     )
 }
 
@@ -201,7 +237,7 @@ fun AddProjectDialog(
                 )
 
                 if (error != null) {
-                    Text(text = error!!, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    Text(text = error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
@@ -271,7 +307,7 @@ fun AddModuleDialog(
                 )
 
                 if (error != null) {
-                    Text(text = error!!, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    Text(text = error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },

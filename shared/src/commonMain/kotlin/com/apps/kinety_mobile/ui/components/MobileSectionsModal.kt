@@ -1,5 +1,6 @@
 package com.apps.kinety_mobile.ui.components
 
+import com.apps.kinety_mobile.ui.theme.KinetyMono
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,15 +28,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CastConnected
+import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
@@ -44,6 +46,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +86,20 @@ fun MobileSectionsModal(
     onLogout: () -> Unit
 ) {
     val extra = LocalKinetyColors.current
+    var confirmLogout by remember { mutableStateOf(false) }
+    if (confirmLogout) {
+        KinetyConfirmDialog(
+            title = "¿Cerrar sesión?",
+            message = "Saldrás de Kinety en este dispositivo. Tus issues y proyectos siguen guardados en tu cuenta.",
+            confirmLabel = "Cerrar sesión",
+            destructive = true,
+            onConfirm = {
+                onDismiss()
+                onLogout()
+            },
+            onDismiss = { confirmLogout = false }
+        )
+    }
     val currentIndex = remember(workspaces, activeWorkspace) {
         workspaces.indexOfFirst { it.id == activeWorkspace?.id }.coerceAtLeast(0)
     }
@@ -155,7 +174,7 @@ fun MobileSectionsModal(
                                 text = (activeWorkspace?.name ?: "K").take(1).uppercase(),
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
+                                style = MaterialTheme.typography.bodyMedium
                             )
                         }
 
@@ -166,7 +185,7 @@ fun MobileSectionsModal(
                                 Text(
                                     text = activeWorkspace?.name ?: "Kinety Workspace",
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 13.sp,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -176,15 +195,15 @@ fun MobileSectionsModal(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "${currentIndex + 1}/${workspaces.size}",
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 10.sp,
+                                        fontFamily = KinetyMono,
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
                             Text(
                                 text = (activeWorkspace?.plan ?: "workspace").uppercase(),
-                                fontSize = 10.sp,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -201,23 +220,23 @@ fun MobileSectionsModal(
                                     .background(MaterialTheme.colorScheme.surface)
                                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
                             ) {
-                                SmallIconBtn(Icons.Default.ChevronLeft, "Anterior") {
+                                SmallIconBtn(Icons.Outlined.ChevronLeft, "Anterior") {
                                     val prev = (currentIndex - 1 + workspaces.size) % workspaces.size
                                     onSwitchWorkspace(workspaces[prev].id)
                                 }
-                                SmallIconBtn(Icons.Default.ChevronRight, "Siguiente") {
+                                SmallIconBtn(Icons.Outlined.ChevronRight, "Siguiente") {
                                     val next = (currentIndex + 1) % workspaces.size
                                     onSwitchWorkspace(workspaces[next].id)
                                 }
                             }
                         }
 
-                        SmallIconBtn(Icons.Default.Tune, "Ajustes") {
+                        SmallIconBtn(Icons.Outlined.Tune, "Ajustes") {
                             onDismiss()
                             onNavigate(Screen.Settings.route)
                         }
 
-                        SmallIconBtn(Icons.Default.Close, "Cerrar", onDismiss)
+                        SmallIconBtn(Icons.Outlined.Close, "Cerrar", onDismiss)
                     }
                 }
 
@@ -231,7 +250,7 @@ fun MobileSectionsModal(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     SectionMenuItem(
-                        icon = Icons.Default.Add,
+                        icon = Icons.Outlined.Add,
                         label = "Nueva issue",
                         isActive = false,
                         onClick = {
@@ -282,6 +301,16 @@ fun MobileSectionsModal(
                     )
 
                     SectionMenuItem(
+                        icon = Icons.Outlined.ConfirmationNumber,
+                        label = "Soporte",
+                        isActive = currentRoute == Screen.Tickets.route,
+                        onClick = {
+                            onDismiss()
+                            onNavigate(Screen.Tickets.route)
+                        }
+                    )
+
+                    SectionMenuItem(
                         icon = Icons.Outlined.CastConnected,
                         label = "Remote Review",
                         isActive = currentRoute == Screen.RemoteReview.route,
@@ -317,14 +346,11 @@ fun MobileSectionsModal(
                     )
 
                     SectionMenuItem(
-                        icon = Icons.AutoMirrored.Filled.Logout,
+                        icon = Icons.AutoMirrored.Outlined.Logout,
                         label = "Cerrar sesión",
                         isActive = false,
                         isDestructive = true,
-                        onClick = {
-                            onDismiss()
-                            onLogout()
-                        }
+                        onClick = { confirmLogout = true }
                     )
                 }
             }
@@ -403,7 +429,7 @@ private fun SectionMenuItem(
             Text(
                 text = label,
                 color = textColor,
-                fontSize = 13.5.sp,
+                style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium
             )
         }
@@ -419,7 +445,7 @@ private fun SectionMenuItem(
                 Text(
                     text = if (badge > 99) "99+" else badge.toString(),
                     color = badgeTextColor,
-                    fontSize = 10.sp,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
                 )
             }

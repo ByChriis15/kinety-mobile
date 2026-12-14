@@ -1,5 +1,6 @@
 package com.apps.kinety_mobile.ui.components
 
+import com.apps.kinety_mobile.ui.theme.KinetyMono
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -33,13 +34,17 @@ import com.apps.kinety_mobile.data.model.Issue
 fun IssueCard(
     issue: Issue,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    highlightQuery: String = ""
 ) {
     KinetySurfaceCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         elevation = 5.dp,
-        onClick = onClick
+        onClick = onClick,
+        onLongClick = onLongClick,
+        onClickLabel = "Abrir issue"
     ) {
         Row(
             modifier = Modifier
@@ -77,9 +82,9 @@ fun IssueCard(
                         ) {
                             Text(
                                 text = issue.code,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = KinetyMono,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -95,7 +100,7 @@ fun IssueCard(
                             ) {
                                 Text(
                                     text = issue.moduleName,
-                                    fontSize = 10.5.sp,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -112,7 +117,7 @@ fun IssueCard(
 
                 // Title
                 Text(
-                    text = issue.title,
+                    text = highlightedText(issue.title, highlightQuery),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground,
@@ -147,31 +152,31 @@ fun IssueCard(
                         if (!issue.dueDate.isNullOrBlank()) {
                             Text(
                                 text = "📅 ${issue.dueDate}",
-                                fontSize = 10.5.sp,
-                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = KinetyMono,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (issue.subtasksTotal > 0) {
                             Text(
                                 text = "☑ ${issue.subtasksDone}/${issue.subtasksTotal}",
-                                fontSize = 10.5.sp,
-                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = KinetyMono,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (issue.commentsCount > 0) {
                             Text(
                                 text = "💬 ${issue.commentsCount}",
-                                fontSize = 10.5.sp,
-                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = KinetyMono,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (issue.reviewed) {
                             Text(
                                 text = "✓ Revisada",
-                                fontSize = 10.5.sp,
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = com.apps.kinety_mobile.ui.theme.StatusDone
                             )
@@ -215,7 +220,7 @@ fun IssueCard(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = metaText,
-                                fontSize = 11.sp,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

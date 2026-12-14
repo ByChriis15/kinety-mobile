@@ -1,5 +1,6 @@
 package com.apps.kinety_mobile.ui.components
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,7 +50,7 @@ fun StatusChip(
         Text(
             text = status.displayName,
             color = status.color,
-            fontSize = 12.sp,
+            style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Medium
         )
     }

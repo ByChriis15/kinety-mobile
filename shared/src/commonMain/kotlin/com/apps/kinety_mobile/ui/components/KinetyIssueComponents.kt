@@ -1,5 +1,18 @@
 package com.apps.kinety_mobile.ui.components
 
+import com.apps.kinety_mobile.platform.searchMatchRanges
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.runtime.remember
+import com.apps.kinety_mobile.ui.theme.KinetyMono
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import com.apps.kinety_mobile.ui.theme.KinetySpacing
+import com.apps.kinety_mobile.ui.theme.LocalKinetySemantic
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -23,9 +36,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -73,10 +86,12 @@ import kotlin.math.abs
 fun IssueStatusIcon(
     status: IssueStatus,
     modifier: Modifier = Modifier,
-    size: Dp = 15.dp
+    size: Dp = 15.dp,
+    contentDescription: String? = null
 ) {
     val color = status.color
-    Canvas(modifier = modifier.size(size)) {
+    val described = if (contentDescription != null) modifier.semantics { this.contentDescription = contentDescription } else modifier
+    Canvas(modifier = described.size(size)) {
         val strokeWidth = 1.6.dp.toPx()
         val radius = (this.size.minDimension - strokeWidth) / 2f
         val center = Offset(this.size.width / 2f, this.size.height / 2f)
@@ -187,17 +202,19 @@ fun IssueTypeBadge(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalKinetyColors.current.isDark
+    val semantic = LocalKinetySemantic.current
     when (type) {
         IssueType.ISSUE -> {
-            val accent = Color(0xFFE5484D)
-            val bg = if (isDark) Color(0xFF2B141A) else accent.copy(alpha = 0.12f)
+            val accent = semantic.bug
+            val bg = semantic.bugContainer
             val border = accent.copy(alpha = if (isDark) 0.28f else 0.32f)
             Box(
                 modifier = modifier
                     .size(width = 22.dp, height = 18.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(bg)
-                    .border(0.8.dp, border, RoundedCornerShape(6.dp)),
+                    .border(0.8.dp, border, RoundedCornerShape(6.dp))
+                    .semantics { contentDescription = "Bug" },
                 contentAlignment = Alignment.Center
             ) {
                 Canvas(modifier = Modifier.size(10.dp)) {
@@ -218,8 +235,8 @@ fun IssueTypeBadge(
         }
 
         IssueType.FEATURE -> {
-            val accent = Color(0xFF8B5CF6)
-            val bg = if (isDark) Color(0xFF201833) else accent.copy(alpha = 0.12f)
+            val accent = semantic.feature
+            val bg = semantic.featureContainer
             val border = accent.copy(alpha = if (isDark) 0.30f else 0.32f)
             Box(
                 modifier = modifier
@@ -230,7 +247,7 @@ fun IssueTypeBadge(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
+                    imageVector = Icons.Outlined.AutoAwesome,
                     contentDescription = "Feature",
                     tint = accent,
                     modifier = Modifier.size(11.dp)
@@ -275,7 +292,8 @@ fun PrioritySignalBadge(
             .size(width = 26.dp, height = 22.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(containerBg)
-            .border(0.8.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp)),
+            .border(0.8.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
+            .semantics { contentDescription = "Prioridad ${priority.displayName.lowercase()}" },
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.size(width = 14.dp, height = 11.dp)) {
@@ -301,8 +319,8 @@ fun PrioritySignalBadge(
 }
 
 /**
- * Compact circular assignee avatar matching Kinety Web issue rows.
- * Renders initials with deterministic soft tint when assigned, or a faint hollow ring when unassigned.
+ * Avatar del responsable: iniciales sobre un tono estable por nombre.
+ * Sin responsable: anillo punteado con una silueta, que se lee como «sin asignar» y no como un hueco.
  */
 @Composable
 fun IssueAssigneeAvatar(
@@ -312,36 +330,46 @@ fun IssueAssigneeAvatar(
 ) {
     val cleanName = assigneeName?.trim().orEmpty()
     if (cleanName.isBlank()) {
+        val ring = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
         Box(
             modifier = modifier
                 .size(size)
-                .clip(CircleShape)
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
-                    shape = CircleShape
+                .semantics { contentDescription = "Sin asignar" },
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(Modifier.size(size)) {
+                val w = 1.dp.toPx()
+                drawCircle(
+                    color = ring,
+                    radius = (this.size.minDimension - w) / 2f,
+                    style = Stroke(width = w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.2.dp.toPx(), 2.dp.toPx()), 0f))
                 )
-        )
+            }
+            Icon(
+                imageVector = Icons.Outlined.PersonOutline,
+                contentDescription = null,
+                tint = ring,
+                modifier = Modifier.size(size * 0.6f)
+            )
+        }
     } else {
-        val avatarColor = avatarColorForName(cleanName)
-        val initials = cleanName
-            .split(" ")
-            .filter { it.isNotBlank() }
-            .take(2)
-            .joinToString("") { it.take(1).uppercase() }
-            .ifBlank { cleanName.take(1).uppercase() }
-
+        val avatarColor = avatarColorForName(cleanName, LocalKinetySemantic.current.avatarPalette)
+        val initials = initialsFor(cleanName)
         Box(
             modifier = modifier
                 .size(size)
                 .clip(CircleShape)
                 .background(avatarColor.copy(alpha = 0.24f))
-                .border(1.dp, avatarColor.copy(alpha = 0.55f), CircleShape),
+                .border(1.dp, avatarColor.copy(alpha = 0.55f), CircleShape)
+                .semantics { contentDescription = "Asignada a $cleanName" },
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = initials,
-                fontSize = if (initials.length > 1) 8.5.sp else 9.5.sp,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = if (initials.length > 1) 8.5.sp else 9.5.sp,
+                    letterSpacing = 0.sp
+                ),
                 fontWeight = FontWeight.Bold,
                 color = avatarColor,
                 maxLines = 1
@@ -350,7 +378,18 @@ fun IssueAssigneeAvatar(
     }
 }
 
-private val AvatarPalette = listOf(
+/** Iniciales de un nombre: dos letras como máximo. */
+fun initialsFor(name: String): String {
+    val clean = name.trim()
+    return clean
+        .split(" ")
+        .filter { it.isNotBlank() }
+        .take(2)
+        .joinToString("") { it.take(1).uppercase() }
+        .ifBlank { clean.take(1).uppercase() }
+}
+
+private val DefaultAvatarPalette = listOf(
     Color(0xFF7C6CF6),
     Color(0xFF3B82F6),
     Color(0xFF10B981),
@@ -360,45 +399,57 @@ private val AvatarPalette = listOf(
     Color(0xFF06B6D4)
 )
 
-fun avatarColorForName(name: String): Color {
-    val idx = abs(name.lowercase().hashCode()) % AvatarPalette.size
-    return AvatarPalette[idx]
+fun avatarColorForName(name: String, palette: List<Color> = DefaultAvatarPalette): Color {
+    val idx = abs(name.lowercase().hashCode()) % palette.size
+    return palette[idx]
 }
 
 /**
- * Single-line compact issue row matching Kinety Web's Linear-style issue list:
- * [StatusIcon] [CODE] [TypeBadge] [Title...] [PrioritySignal] [AssigneeAvatar]
+ * Fila de issue como en la web: [Estado] [CÓDIGO] [Tipo] [Título] [Prioridad] [Responsable].
+ * El título puede ocupar dos líneas; toda la fila es un solo objetivo táctil y se lee de corrido
+ * con el lector de pantalla. La pulsación larga abre el menú contextual si se pasa [onLongClick].
  */
 @Composable
 fun KinetyIssueRow(
     issue: Issue,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    showProjectKeyPrefix: Boolean = false
+    showProjectKeyPrefix: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    highlightQuery: String = ""
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .heightIn(min = KinetySpacing.touchTarget)
+            .kinetyClickable(
+                onClickLabel = "Abrir issue",
+                onLongClickLabel = if (onLongClick != null) "Más acciones" else null,
+                onLongClick = onLongClick,
+                pressedScale = 0.985f,
+                onClick = onClick
+            )
+            .semantics(mergeDescendants = true) { }
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IssueStatusIcon(
             status = issue.status,
-            size = 15.dp
+            size = 15.dp,
+            contentDescription = "Estado ${issue.status.displayName}"
         )
 
         Spacer(modifier = Modifier.width(9.dp))
 
         Text(
             text = issue.code,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 11.5.sp,
+            style = MaterialTheme.typography.labelMedium,
+            fontFamily = KinetyMono,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(min = 48.dp, max = 64.dp)
+            modifier = Modifier.widthIn(min = 48.dp, max = 72.dp)
         )
 
         Spacer(modifier = Modifier.width(6.dp))
@@ -409,18 +460,18 @@ fun KinetyIssueRow(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = issue.title,
-                fontSize = 13.5.sp,
+                text = highlightedText(issue.title, highlightQuery),
+                style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             if (showProjectKeyPrefix && issue.projectName.isNotBlank()) {
                 Text(
                     text = issue.projectName,
-                    fontSize = 10.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -435,7 +486,7 @@ fun KinetyIssueRow(
 
         IssueAssigneeAvatar(
             assigneeName = issue.assigneeName,
-            size = 20.dp
+            size = 22.dp
         )
     }
 }
@@ -452,7 +503,9 @@ fun KinetyIssueGroupSection(
     onToggleCollapse: () -> Unit,
     onIssueClick: (String) -> Unit,
     modifier: Modifier = Modifier,
-    showProjectSubtitle: Boolean = false
+    showProjectSubtitle: Boolean = false,
+    onIssueLongClick: ((Issue) -> Unit)? = null,
+    highlightQuery: String = ""
 ) {
     val extra = LocalKinetyColors.current
     val groupShape = RoundedCornerShape(14.dp)
@@ -469,7 +522,9 @@ fun KinetyIssueGroupSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onToggleCollapse)
+                .heightIn(min = KinetySpacing.touchTarget)
+                .clickable(onClickLabel = if (isCollapsed) "Expandir grupo" else "Colapsar grupo", onClick = onToggleCollapse)
+                .semantics(mergeDescendants = true) { heading() }
                 .padding(horizontal = 4.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -479,14 +534,14 @@ fun KinetyIssueGroupSection(
                 Spacer(modifier = Modifier.width(9.dp))
                 Text(
                     text = status.displayName,
-                    fontSize = 13.5.sp,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Icon(
-                    imageVector = if (isCollapsed) Icons.AutoMirrored.Rounded.KeyboardArrowRight else Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = if (isCollapsed) "Expandir" else "Colapsar",
+                    imageVector = if (isCollapsed) Icons.AutoMirrored.Outlined.KeyboardArrowRight else Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     modifier = Modifier.size(16.dp)
                 )
@@ -494,8 +549,8 @@ fun KinetyIssueGroupSection(
 
             Text(
                 text = issues.size.toString(),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = KinetyMono,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -522,7 +577,9 @@ fun KinetyIssueGroupSection(
                     KinetyIssueRow(
                         issue = issue,
                         onClick = { onIssueClick(issue.id) },
-                        showProjectKeyPrefix = showProjectSubtitle
+                        showProjectKeyPrefix = showProjectSubtitle,
+                        onLongClick = onIssueLongClick?.let { cb -> { cb(issue) } },
+                        highlightQuery = highlightQuery
                     )
                     if (index < issues.lastIndex) {
                         HorizontalDivider(
@@ -531,6 +588,21 @@ fun KinetyIssueGroupSection(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Resalta en [text] las coincidencias de la búsqueda (sin distinguir tildes). */
+@Composable
+fun highlightedText(text: String, query: String): AnnotatedString {
+    val highlight = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+    return remember(text, query, highlight) {
+        val ranges = searchMatchRanges(text, query)
+        buildAnnotatedString {
+            append(text)
+            ranges.forEach { r ->
+                addStyle(SpanStyle(background = highlight, fontWeight = FontWeight.SemiBold), r.first, r.last + 1)
             }
         }
     }

@@ -1,5 +1,20 @@
 package com.apps.kinety_mobile.ui.components
 
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import com.apps.kinety_mobile.ui.theme.rememberKinetyHaptics
+import com.apps.kinety_mobile.ui.theme.KinetyMono
 import com.apps.kinety_mobile.platform.parseColorArgb
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -87,6 +102,7 @@ fun KinetyBackdrop(
 /**
  * Micro-skeuomorphic elevated surface card with specular top bevel & subtle shadow.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun KinetySurfaceCard(
     modifier: Modifier = Modifier,
@@ -94,13 +110,18 @@ fun KinetySurfaceCard(
     containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     elevation: Dp = 6.dp,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val extra = LocalKinetyColors.current
     val bevelBorder = Brush.verticalGradient(
         colors = listOf(extra.topBevel, MaterialTheme.colorScheme.outline)
     )
+    val interaction = remember { MutableInteractionSource() }
+    val haptics = rememberKinetyHaptics()
     val baseModifier = modifier
+        .then(if (onClick != null) Modifier.pressScale(interaction, 0.985f) else Modifier)
         .shadow(
             elevation = if (extra.isDark) elevation else elevation * 0.55f,
             shape = shape,
@@ -112,7 +133,18 @@ fun KinetySurfaceCard(
         .border(width = 1.dp, brush = bevelBorder, shape = shape)
 
     Box(
-        modifier = if (onClick != null) baseModifier.clickable(onClick = onClick) else baseModifier,
+        modifier = if (onClick != null) {
+            baseModifier.combinedClickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                onClickLabel = onClickLabel,
+                onLongClickLabel = if (onLongClick != null) "Más acciones" else null,
+                onLongClick = onLongClick?.let { action -> { haptics.longPress(); action() } },
+                onClick = onClick
+            )
+        } else {
+            baseModifier
+        },
         content = content
     )
 }
@@ -145,14 +177,20 @@ fun KinetyHeaderIconButton(
         Brush.verticalGradient(listOf(extra.topBevel, MaterialTheme.colorScheme.outline))
     }
 
+    val interaction = remember { MutableInteractionSource() }
+    val haptics = rememberKinetyHaptics()
     Box(
         modifier = Modifier
-            .size(38.dp)
+            .size(44.dp)
+            .pressScale(interaction, 0.92f)
             .shadow(if (isPrimary) 8.dp else 3.dp, CircleShape, spotColor = if (isPrimary) MaterialTheme.colorScheme.primary else Color.Black)
             .clip(CircleShape)
             .background(bg)
             .border(1.dp, borderBrush, CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button) {
+                haptics.tap()
+                onClick()
+            },
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -161,6 +199,46 @@ fun KinetyHeaderIconButton(
             tint = tint,
             modifier = Modifier.size(19.dp)
         )
+    }
+}
+
+/**
+ * Acción principal de una pantalla: cápsula con ícono y verbo («Nueva issue»), siempre visible.
+ */
+@Composable
+fun KinetyPrimaryPillButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val haptics = rememberKinetyHaptics()
+    val primary = MaterialTheme.colorScheme.primary
+    Row(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .pressScale(interaction, 0.95f)
+            .shadow(if (enabled) 8.dp else 0.dp, RoundedCornerShape(50), spotColor = primary)
+            .clip(RoundedCornerShape(50))
+            .background(if (enabled) primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+            .border(
+                1.dp,
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), primary)),
+                RoundedCornerShape(50)
+            )
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, enabled = enabled, role = Role.Button) {
+                haptics.tap()
+                onClick()
+            }
+            .padding(start = 14.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val content = if (enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        Icon(imageVector = icon, contentDescription = null, tint = content, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(text = label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = content, maxLines = 1)
     }
 }
 
@@ -186,7 +264,7 @@ fun WorkspaceBadgePill(name: String, modifier: Modifier = Modifier) {
         Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = name.uppercase(),
-            fontFamily = FontFamily.Monospace,
+            fontFamily = KinetyMono,
             fontSize = 9.5.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.8.sp,
@@ -210,25 +288,38 @@ fun KinetyKpiTile(
     val bg = if (isSelected) accentColor.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant
     val border = if (isSelected) accentColor.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
 
+    val haptics = rememberKinetyHaptics()
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
-            .border(1.dp, border, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .border(if (isSelected) 1.5.dp else 1.dp, border, RoundedCornerShape(14.dp))
+            .selectable(selected = isSelected, role = Role.Checkbox) {
+                haptics.toggle(!isSelected)
+                onClick()
+            }
+            .clearAndSetSemantics {
+                contentDescription = "$label: $count. " + if (isSelected) "Filtro activo, toca para quitarlo" else "Toca para filtrar"
+                selected = isSelected
+                role = Role.Checkbox
+            }
             .padding(horizontal = 8.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(accentColor)
-            )
+            if (isSelected) {
+                Icon(Icons.Outlined.Check, contentDescription = null, tint = accentColor, modifier = Modifier.size(12.dp))
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                )
+            }
             Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = label,
-                fontSize = 10.sp,
+                style = MaterialTheme.typography.labelMedium,
                 letterSpacing = (-0.2).sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -239,8 +330,8 @@ fun KinetyKpiTile(
         }
         Text(
             text = count.toString(),
-            fontFamily = FontFamily.Monospace,
-            fontSize = 20.sp,
+            fontFamily = KinetyMono,
+            style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,

@@ -1,5 +1,6 @@
 package com.apps.kinety_mobile.ui.components.markdown
 
+import com.apps.kinety_mobile.ui.theme.KinetyMono
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,10 +22,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckBox
-import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
-import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -54,8 +55,13 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.apps.kinety_mobile.data.model.TicketText
 import com.apps.kinety_mobile.ui.theme.StatusOnlineEmerald
 import kotlinx.coroutines.delay
+
+/** Abre el detalle de un ticket cuando el usuario toca un `tkt_…` en una respuesta; null = se muestra como código. */
+val LocalOpenTicket = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 /**
  * Renders Markdown content inside Carion AI chat bubbles with full Material 3 theme support.
@@ -194,8 +200,8 @@ private fun CodeBlockCard(block: MarkdownBlock.CodeBlock) {
         ) {
             Text(
                 text = block.language.ifBlank { "código" }.lowercase(),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.5.sp,
+                fontFamily = KinetyMono,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -211,14 +217,14 @@ private fun CodeBlockCard(block: MarkdownBlock.CodeBlock) {
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
-                    imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
+                    imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
                     contentDescription = "Copiar código",
                     tint = if (copied) StatusOnlineEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(12.dp)
                 )
                 Text(
                     text = if (copied) "Copiado" else "Copiar",
-                    fontSize = 10.5.sp,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Medium,
                     color = if (copied) StatusOnlineEmerald else MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -235,8 +241,8 @@ private fun CodeBlockCard(block: MarkdownBlock.CodeBlock) {
         ) {
             Text(
                 text = block.code,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
+                fontFamily = KinetyMono,
+                style = MaterialTheme.typography.bodySmall,
                 lineHeight = 17.5.sp,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -304,7 +310,7 @@ private fun BulletListBlock(
             ) {
                 if (item.checked != null) {
                     Icon(
-                        imageVector = if (item.checked) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                        imageVector = if (item.checked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
                         contentDescription = null,
                         tint = if (item.checked) StatusOnlineEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
@@ -367,8 +373,8 @@ private fun OrderedListBlock(
                 Text(
                     text = "$number.",
                     color = MaterialTheme.colorScheme.primary,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.5.sp,
+                    fontFamily = KinetyMono,
+                    style = MaterialTheme.typography.bodySmall,
                     lineHeight = lineHeight,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(end = 6.dp)
@@ -476,53 +482,80 @@ private fun TableAlignment.toTextAlign(): TextAlign = when (this) {
     TableAlignment.RIGHT -> TextAlign.End
 }
 
+@Composable
 private fun buildInlineAnnotatedString(
     inlines: List<MarkdownInline>,
     linkColor: Color,
     codeBackground: Color,
     codeColor: Color
-): AnnotatedString = buildAnnotatedString {
-    appendInlines(
-        inlines = inlines,
-        linkColor = linkColor,
-        codeBackground = codeBackground,
-        codeColor = codeColor
-    )
+): AnnotatedString {
+    val onOpenTicket = LocalOpenTicket.current
+    return buildAnnotatedString {
+        appendInlines(
+            inlines = inlines,
+            linkColor = linkColor,
+            codeBackground = codeBackground,
+            codeColor = codeColor,
+            onOpenTicket = onOpenTicket,
+            mono = KinetyMono
+        )
+    }
 }
 
 private fun AnnotatedString.Builder.appendInlines(
     inlines: List<MarkdownInline>,
     linkColor: Color,
     codeBackground: Color,
-    codeColor: Color
+    codeColor: Color,
+    onOpenTicket: ((String) -> Unit)? = null,
+    mono: FontFamily = FontFamily.Monospace
 ) {
     inlines.forEach { node ->
         when (node) {
             is MarkdownInline.Text -> append(node.value)
             is MarkdownInline.Bold -> {
                 pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-                appendInlines(node.children, linkColor, codeBackground, codeColor)
+                appendInlines(node.children, linkColor, codeBackground, codeColor, onOpenTicket, mono)
                 pop()
             }
             is MarkdownInline.Italic -> {
                 pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-                appendInlines(node.children, linkColor, codeBackground, codeColor)
+                appendInlines(node.children, linkColor, codeBackground, codeColor, onOpenTicket, mono)
                 pop()
             }
             is MarkdownInline.BoldItalic -> {
                 pushStyle(SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic))
-                appendInlines(node.children, linkColor, codeBackground, codeColor)
+                appendInlines(node.children, linkColor, codeBackground, codeColor, onOpenTicket, mono)
                 pop()
             }
             is MarkdownInline.Strikethrough -> {
                 pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough))
-                appendInlines(node.children, linkColor, codeBackground, codeColor)
+                appendInlines(node.children, linkColor, codeBackground, codeColor, onOpenTicket, mono)
                 pop()
             }
-            is MarkdownInline.Code -> {
+            is MarkdownInline.Code -> if (onOpenTicket != null && TicketText.publicIdPattern.matches(node.code.trim())) {
+                // Id de ticket (tkt_…): chip tocable que abre el detalle.
+                val ticketId = node.code.trim()
+                pushLink(
+                    LinkAnnotation.Clickable(
+                        tag = ticketId,
+                        styles = TextLinkStyles(
+                            style = SpanStyle(
+                                fontFamily = mono,
+                                color = linkColor,
+                                background = codeBackground,
+                                fontWeight = FontWeight.Medium
+                            )
+                        ),
+                        linkInteractionListener = { onOpenTicket(ticketId) }
+                    )
+                )
+                append(" Ticket · ${TicketText.shortPublicId(ticketId)} ")
+                pop()
+            } else {
                 pushStyle(
                     SpanStyle(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = mono,
                         fontSize = 12.sp,
                         color = codeColor,
                         background = codeBackground
@@ -549,11 +582,11 @@ private fun AnnotatedString.Builder.appendInlines(
                             )
                         )
                     )
-                    appendInlines(node.label, linkColor, codeBackground, codeColor)
+                    appendInlines(node.label, linkColor, codeBackground, codeColor, onOpenTicket, mono)
                     pop()
                 } else {
                     pushStyle(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium))
-                    appendInlines(node.label, linkColor, codeBackground, codeColor)
+                    appendInlines(node.label, linkColor, codeBackground, codeColor, onOpenTicket, mono)
                     pop()
                 }
             }

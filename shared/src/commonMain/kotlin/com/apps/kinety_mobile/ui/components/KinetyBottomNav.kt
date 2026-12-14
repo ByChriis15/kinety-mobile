@@ -14,6 +14,20 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.style.TextOverflow
+import com.apps.kinety_mobile.ui.theme.KinetyElevation
+import com.apps.kinety_mobile.ui.theme.KinetyMotion
+import com.apps.kinety_mobile.ui.theme.LocalReduceMotion
+import com.apps.kinety_mobile.ui.theme.rememberKinetyHaptics
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,7 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -76,6 +90,7 @@ fun KinetyBottomNav(
         colors = listOf(extra.topBevel, MaterialTheme.colorScheme.outline)
     )
 
+    val haptics = rememberKinetyHaptics()
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -84,131 +99,165 @@ fun KinetyBottomNav(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // Left/Center Floating Capsule
+        // Cápsula con las secciones principales: ícono + nombre, para que se entienda sin adivinar.
         Row(
             modifier = Modifier
                 .weight(1f)
-                .height(56.dp)
+                .height(62.dp)
                 .shadow(
-                    elevation = 18.dp,
+                    elevation = KinetyElevation.floating,
                     shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = 0.55f),
-                    spotColor = Color.Black.copy(alpha = 0.55f)
+                    ambientColor = Color.Black.copy(alpha = 0.45f),
+                    spotColor = Color.Black.copy(alpha = 0.45f)
                 )
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f))
                 .border(width = 1.dp, brush = capsuleBorder, shape = CircleShape)
+                .selectableGroup()
                 .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             CapsuleNavButton(
                 icon = Icons.Outlined.Notifications,
-                contentDescription = "Inbox",
+                label = "Inbox",
                 isSelected = currentRoute == Screen.Inbox.route,
                 badgeCount = unreadCount,
+                badgeDescription = "sin leer",
                 badgeColor = InboxBadgeBlue,
                 badgeTextColor = Color.White,
-                onClick = { onNavigate(Screen.Inbox.route) },
+                onClick = { haptics.tap(); onNavigate(Screen.Inbox.route) },
                 modifier = Modifier.weight(1f)
             )
 
             CapsuleNavButton(
                 icon = Icons.Outlined.AccountCircle,
-                contentDescription = "Mi Trabajo",
+                label = "Mi trabajo",
                 isSelected = currentRoute == Screen.Feed.route,
                 badgeCount = myIssuesCount,
+                badgeDescription = "issues activas",
                 badgeColor = MaterialTheme.colorScheme.primary,
                 badgeTextColor = MaterialTheme.colorScheme.onPrimary,
-                onClick = { onNavigate(Screen.Feed.route) },
+                onClick = { haptics.tap(); onNavigate(Screen.Feed.route) },
                 modifier = Modifier.weight(1f)
             )
 
             CapsuleNavButton(
                 icon = Icons.Outlined.Folder,
-                contentDescription = "Proyectos",
+                label = "Proyectos",
                 isSelected = currentRoute == Screen.Projects.route,
                 badgeCount = 0,
+                badgeDescription = "",
                 badgeColor = MaterialTheme.colorScheme.primary,
                 badgeTextColor = MaterialTheme.colorScheme.onPrimary,
-                onClick = { onNavigate(Screen.Projects.route) },
+                onClick = { haptics.tap(); onNavigate(Screen.Projects.route) },
                 modifier = Modifier.weight(1f)
             )
 
             CapsuleNavButton(
-                icon = Icons.Rounded.UnfoldMore,
-                contentDescription = "Secciones",
-                isSelected = isSectionsOpen,
+                icon = Icons.Outlined.GridView,
+                label = "Más",
+                isSelected = isSectionsOpen || currentRoute in MoreRoutes,
                 badgeCount = 0,
+                badgeDescription = "",
                 badgeColor = MaterialTheme.colorScheme.primary,
                 badgeTextColor = MaterialTheme.colorScheme.onPrimary,
-                onClick = onToggleSections,
-                modifier = Modifier.weight(1f)
+                onClick = { haptics.tap(); onToggleSections() },
+                modifier = Modifier.weight(1f),
+                isTab = false,
+                accessibilityLabel = "Más secciones, espacios de trabajo y cuenta"
             )
         }
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        // Independent Carion AI Floating Bubble
+        // Burbuja de Carion, separada de la cápsula para no tapar el contenido ni competir con las pestañas.
         CarionFloatingBubble(
             agentBusy = agentBusy,
             hasPendingAction = hasPendingAgentAction,
-            onClick = onCarionClick
+            onClick = { haptics.tap(); onCarionClick() }
         )
     }
 }
 
+/** Secciones que viven dentro de «Más»: la pestaña queda marcada mientras estás en una de ellas. */
+private val MoreRoutes = setOf(Screen.Settings.route, Screen.RemoteReview.route, Screen.Tickets.route)
+
 @Composable
 private fun CapsuleNavButton(
     icon: ImageVector,
-    contentDescription: String,
+    label: String,
     isSelected: Boolean,
     badgeCount: Int,
+    badgeDescription: String,
     badgeColor: Color,
     badgeTextColor: Color,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isTab: Boolean = true,
+    accessibilityLabel: String = label
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val bgColor by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent,
+        targetValue = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent,
+        animationSpec = KinetyMotion.tween(KinetyMotion.MICRO),
         label = "capsuleBtnBg"
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.30f) else Color.Transparent,
-        label = "capsuleBtnBorder"
-    )
-    val iconTint by animateColorAsState(
+    val tint by animateColorAsState(
         targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = KinetyMotion.tween(KinetyMotion.MICRO),
         label = "capsuleBtnTint"
     )
+    val spoken = buildString {
+        append(accessibilityLabel)
+        if (badgeCount > 0) append(", $badgeCount $badgeDescription")
+    }
 
-    Box(
+    Column(
         modifier = modifier
-            .height(44.dp)
+            .height(52.dp)
             .padding(horizontal = 2.dp)
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(26.dp))
             .background(bgColor)
-            .border(1.dp, borderColor, CircleShape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
+            .pressScale(interactionSource, 0.94f)
+            .then(
+                if (isTab) {
+                    Modifier.selectable(
+                        selected = isSelected,
+                        interactionSource = interactionSource,
+                        indication = null,
+                        role = Role.Tab,
+                        onClick = onClick
+                    )
+                } else {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onClick
+                    )
+                }
+            )
+            .clearAndSetSemantics {
+                contentDescription = spoken
+                role = if (isTab) Role.Tab else Role.Button
+                if (isTab) selected = isSelected
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
-                contentDescription = contentDescription,
-                tint = iconTint,
-                modifier = Modifier.size(22.dp)
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(21.dp)
             )
             if (badgeCount > 0) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = 9.dp, y = (-6).dp)
+                        .offset(x = 10.dp, y = (-5).dp)
                         .clip(RoundedCornerShape(50))
                         .background(badgeColor)
                         .padding(horizontal = 4.dp, vertical = 1.dp),
@@ -217,13 +266,21 @@ private fun CapsuleNavButton(
                     Text(
                         text = if (badgeCount > 99) "99+" else badgeCount.toString(),
                         color = badgeTextColor,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        lineHeight = 10.sp
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 10.sp, letterSpacing = 0.sp),
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
         }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            color = tint,
+            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -238,18 +295,23 @@ fun CarionFloatingBubble(
     val onPrimary = MaterialTheme.colorScheme.onPrimary
     val extra = LocalKinetyColors.current
 
+    val reduceMotion = LocalReduceMotion.current
     val transition = rememberInfiniteTransition(label = "carionBubble")
     val outerRotation by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (agentBusy) 4000 else 14000, easing = LinearEasing)
+            animation = tween(durationMillis = if (agentBusy) 4000 else 20000, easing = LinearEasing)
         ),
         label = "orbit1"
     )
     val pulseScale by transition.animateFloat(
         initialValue = 0.96f,
-        targetValue = if (agentBusy) 1.12f else 1.05f,
+        targetValue = when {
+            reduceMotion -> 0.96f
+            agentBusy -> 1.10f
+            else -> 1.02f
+        },
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = if (agentBusy) 900 else 2400),
             repeatMode = RepeatMode.Reverse
@@ -258,7 +320,7 @@ fun CarionFloatingBubble(
     )
     val bobOffset by transition.animateFloat(
         initialValue = 0f,
-        targetValue = -2.2f,
+        targetValue = if (reduceMotion) 0f else -1.6f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 2000),
             repeatMode = RepeatMode.Reverse
@@ -267,7 +329,17 @@ fun CarionFloatingBubble(
     )
 
     Box(
-        modifier = modifier.size(62.dp),
+        modifier = modifier
+            .size(62.dp)
+            .clearAndSetSemantics {
+                contentDescription = when {
+                    hasPendingAction -> "Carion, asistente. Tiene una acción esperando tu confirmación"
+                    agentBusy -> "Carion, asistente. Trabajando"
+                    else -> "Abrir Carion, asistente"
+                }
+                role = Role.Button
+                onClick(label = "Abrir Carion") { onClick(); true }
+            },
         contentAlignment = Alignment.Center
     ) {
         // Outer dashed celestial ring
@@ -275,7 +347,7 @@ fun CarionFloatingBubble(
             modifier = Modifier
                 .size(62.dp)
                 .scale(pulseScale)
-                .rotate(outerRotation)
+                .rotate(if (reduceMotion) 0f else outerRotation)
         ) {
             drawCircle(
                 color = primary.copy(alpha = 0.28f),

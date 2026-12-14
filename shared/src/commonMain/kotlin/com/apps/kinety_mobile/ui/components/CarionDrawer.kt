@@ -1,5 +1,21 @@
 package com.apps.kinety_mobile.ui.components
 
+import com.apps.kinety_mobile.ui.theme.rememberKinetyHaptics
+import com.apps.kinety_mobile.ui.theme.KinetyMotion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.animateColorAsState
+import com.apps.kinety_mobile.ui.theme.KinetyMono
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,23 +46,23 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.AddComment
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.ThumbDown
-import androidx.compose.material.icons.filled.ThumbUp
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -138,6 +154,7 @@ fun CarionDrawer(
     onOpenIssue: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val haptics = rememberKinetyHaptics()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val listState = rememberLazyListState()
     val hasPendingAction = actions.any { it.status == "preview" }
@@ -226,7 +243,7 @@ fun CarionDrawer(
                             Text(
                                 text = "Carion AI",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
+                                style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             // Safe / Auto mode toggle chip
@@ -241,7 +258,7 @@ fun CarionDrawer(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = if (agentAutoMode) Icons.Default.Bolt else Icons.Default.Shield,
+                                    imageVector = if (agentAutoMode) Icons.Outlined.Bolt else Icons.Outlined.Shield,
                                     contentDescription = null,
                                     tint = modeColor,
                                     modifier = Modifier.size(11.dp)
@@ -249,7 +266,7 @@ fun CarionDrawer(
                                 Spacer(modifier = Modifier.width(3.dp))
                                 Text(
                                     text = if (agentAutoMode) "AUTO" else "SEGURO",
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = KinetyMono,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = modeColor
@@ -272,7 +289,7 @@ fun CarionDrawer(
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = statusText,
-                                fontSize = 11.sp,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -284,7 +301,7 @@ fun CarionDrawer(
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     IconButton(onClick = { showChatHistory = !showChatHistory }) {
                         Icon(
-                            imageVector = Icons.Default.History,
+                            imageVector = Icons.Outlined.History,
                             contentDescription = "Historial de chats",
                             tint = if (showChatHistory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
@@ -292,7 +309,7 @@ fun CarionDrawer(
                     }
                     IconButton(onClick = onNewChat) {
                         Icon(
-                            imageVector = Icons.Default.AddComment,
+                            imageVector = Icons.Outlined.AddComment,
                             contentDescription = "Nuevo chat",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
@@ -300,7 +317,7 @@ fun CarionDrawer(
                     }
                     IconButton(onClick = onDismiss) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = Icons.Outlined.Close,
                             contentDescription = "Cerrar",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
@@ -339,7 +356,7 @@ fun CarionDrawer(
                         ) {
                             Text(
                                 text = chat.title.take(24),
-                                fontSize = 11.5.sp,
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -350,7 +367,7 @@ fun CarionDrawer(
                                 modifier = Modifier.size(22.dp)
                             ) {
                                 Icon(
-                                    Icons.Default.DeleteOutline,
+                                    Icons.Outlined.DeleteOutline,
                                     contentDescription = "Eliminar chat",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(14.dp)
@@ -417,7 +434,7 @@ fun CarionDrawer(
                         ) {
                             Text(
                                 text = suggestion,
-                                fontSize = 12.5.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -425,9 +442,9 @@ fun CarionDrawer(
 
                     Spacer(modifier = Modifier.height(8.dp))
                     TextButton(onClick = { showHelpDialog = true }) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Ver todas las herramientas y protecciones", fontSize = 12.sp)
+                        Text("Ver todas las herramientas y protecciones", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             } else {
@@ -477,8 +494,8 @@ fun CarionDrawer(
                     ) {
                         Text(
                             text = "HABILIDADES DE CARION (/)",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
+                            fontFamily = KinetyMono,
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -487,9 +504,9 @@ fun CarionDrawer(
                                 showSkillsSheet = false
                                 if (promptInput.startsWith("/")) onPromptChange("")
                             },
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Outlined.Close, contentDescription = "Cerrar habilidades", modifier = Modifier.size(16.dp))
                         }
                     }
                     filteredSkills.forEach { skill ->
@@ -513,21 +530,21 @@ fun CarionDrawer(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
                                         text = skill.command,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 11.5.sp,
+                                        fontFamily = KinetyMono,
+                                        style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                     Text(
                                         text = skill.title,
-                                        fontSize = 12.sp,
+                                        style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                                 Text(
                                     text = skill.description,
-                                    fontSize = 11.sp,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -542,7 +559,7 @@ fun CarionDrawer(
                 Text(
                     text = errorMessage,
                     color = MaterialTheme.colorScheme.error,
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
             }
@@ -565,12 +582,12 @@ fun CarionDrawer(
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                            Icon(Icons.Outlined.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Imagen ${idx + 1}", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+                            Text("Imagen ${idx + 1}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(
-                                Icons.Default.Close,
+                                Icons.Outlined.Close,
                                 contentDescription = "Quitar imagen",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
@@ -595,13 +612,15 @@ fun CarionDrawer(
                 IconButton(
                     onClick = { showSkillsSheet = !showSkillsSheet },
                     enabled = !agentBusy,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier
+                        .size(44.dp)
+                        .semantics { contentDescription = "Habilidades de Carion" }
                 ) {
                     Text(
                         text = "/",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = KinetyMono,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 18.sp,
+                        style = MaterialTheme.typography.titleLarge,
                         color = if (showSlashMenu) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -609,10 +628,10 @@ fun CarionDrawer(
                 IconButton(
                     onClick = pickImage,
                     enabled = !agentBusy && attachedImagesCount < 3,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Image,
+                        imageVector = Icons.Outlined.Image,
                         contentDescription = "Adjuntar imagen",
                         tint = if (attachedImagesCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
@@ -622,9 +641,18 @@ fun CarionDrawer(
                 OutlinedTextField(
                     value = promptInput,
                     onValueChange = onPromptChange,
-                    placeholder = { Text("Escribe a Carion o usa /…", fontSize = 13.sp) },
+                    placeholder = { Text("Pregúntale a Carion o usa /…", style = MaterialTheme.typography.bodyMedium) },
                     modifier = Modifier.weight(1f),
-                    maxLines = 3,
+                    maxLines = 4,
+                    textStyle = MaterialTheme.typography.bodyLarge,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = {
+                        if ((promptInput.isNotBlank() || attachedImagesCount > 0) && !agentBusy) {
+                            haptics.tap()
+                            showSkillsSheet = false
+                            onSendPrompt()
+                        }
+                    }),
                     shape = RoundedCornerShape(14.dp),
                     enabled = !agentBusy
                 )
@@ -632,17 +660,34 @@ fun CarionDrawer(
                 Spacer(modifier = Modifier.width(6.dp))
 
                 val canSend = (promptInput.isNotBlank() || attachedImagesCount > 0) && !agentBusy
+                val sendBg by animateColorAsState(
+                    if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                    animationSpec = KinetyMotion.tween(KinetyMotion.MICRO),
+                    label = "sendBg"
+                )
+                val sendInteraction = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(46.dp)
+                        .pressScale(sendInteraction, 0.9f)
                         .clip(CircleShape)
-                        .background(
-                            if (canSend) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.surfaceVariant
-                        )
-                        .clickable(enabled = canSend) {
+                        .background(sendBg)
+                        .clickable(
+                            interactionSource = sendInteraction,
+                            indication = LocalIndication.current,
+                            enabled = canSend,
+                            role = Role.Button
+                        ) {
+                            haptics.tap()
                             showSkillsSheet = false
                             onSendPrompt()
+                        }
+                        .semantics {
+                            contentDescription = when {
+                                agentBusy -> "Carion está respondiendo"
+                                canSend -> "Enviar mensaje"
+                                else -> "Enviar mensaje. Escribe algo primero"
+                            }
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -654,8 +699,8 @@ fun CarionDrawer(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "Enviar",
+                            imageVector = Icons.AutoMirrored.Outlined.Send,
+                            contentDescription = null,
                             tint = if (canSend) MaterialTheme.colorScheme.onPrimary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -669,7 +714,7 @@ fun CarionDrawer(
     if (showHelpDialog) {
         AlertDialog(
             onDismissRequest = { showHelpDialog = false },
-            title = { Text("Herramientas y Protecciones de Carion AI", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            title = { Text("Herramientas y Protecciones de Carion AI", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -677,7 +722,7 @@ fun CarionDrawer(
                 ) {
                     Text(
                         text = "QUÉ PUEDE HACER EN MOBILE",
-                        fontSize = 10.5.sp,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -688,12 +733,12 @@ fun CarionDrawer(
                             "• Notificaciones: marcar leídas desde el chat.\n" +
                             "• Visión: envía hasta 3 capturas para analizarlas o adjuntarlas.\n" +
                             "• Contexto activo: Carion detecta el proyecto o issue que tienes abierto.",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         lineHeight = 18.sp
                     )
                     Text(
                         text = "PROTECCIONES ACTIVAS",
-                        fontSize = 10.5.sp,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = StatusOnlineEmerald
                     )
@@ -701,7 +746,7 @@ fun CarionDrawer(
                         text = "• Modo Seguro (por defecto): toda acción de escritura muestra una tarjeta de aprobación (Confirmar / Cancelar).\n" +
                             "• Permisos RBAC: Carion respeta exactamente los permisos de tu rol en el workspace y proyecto.\n" +
                             "• Papelera 30 días (Restaurar): cualquier eliminación ejecutada puede deshacerse con 1 toque.",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         lineHeight = 18.sp
                     )
                 }
@@ -747,7 +792,7 @@ private fun CarionActionItem(
                         Text(
                             text = "📷 ${action.attachedImagesCount} imagen(es) adjunta(s)",
                             color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
-                            fontSize = 11.sp,
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -755,7 +800,7 @@ private fun CarionActionItem(
                         Text(
                             text = action.prompt,
                             color = MaterialTheme.colorScheme.onPrimary,
-                            fontSize = 13.5.sp
+                            style = MaterialTheme.typography.bodyMedium
                         )
                     }
                 }
@@ -786,9 +831,9 @@ private fun CarionActionItem(
                                     .padding(horizontal = 7.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(11.dp))
+                                Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(11.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(rt.label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(rt.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -796,19 +841,38 @@ private fun CarionActionItem(
 
                 // Main message (Markdown rendered)
                 if (action.message.isNotBlank()) {
-                    CarionMarkdownText(
-                        markdown = action.message,
-                        textColor = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 13.5.sp,
-                        lineHeight = 19.5.sp
-                    )
+                    // Respuestas largas: se muestran recortadas con «Ver más» para no perder el hilo.
+                    val isLong = action.message.length > 900
+                    var expanded by remember(action.id) { mutableStateOf(false) }
+                    Box(
+                        modifier = Modifier
+                            .then(if (isLong && !expanded) Modifier.heightIn(max = 300.dp) else Modifier)
+                            .animateContentSize(KinetyMotion.tween(KinetyMotion.STATE))
+                            .clipToBounds()
+                    ) {
+                        CarionMarkdownText(
+                            markdown = action.message,
+                            textColor = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp
+                        )
+                    }
+                    if (isLong) {
+                        TextButton(
+                            onClick = { expanded = !expanded },
+                            modifier = Modifier.heightIn(min = 40.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp)
+                        ) {
+                            Text(if (expanded) "Ver menos" else "Ver más", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
                 }
 
                 // Auto mode transparency note
                 if (action.autoNote.isNotBlank()) {
                     Text(
                         text = "⚡ Modo Auto: ${action.autoNote}",
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.labelMedium,
                         color = StatusBusyAmber,
                         fontWeight = FontWeight.Medium
                     )
@@ -826,11 +890,11 @@ private fun CarionActionItem(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Outlined.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Protección de permisos",
-                                fontSize = 11.5.sp,
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.error
                             )
@@ -838,7 +902,7 @@ private fun CarionActionItem(
                         action.rejected.forEach { rej ->
                             Text(
                                 text = "• ${rej.description.ifBlank { rej.name }}: ${rej.reason}",
-                                fontSize = 11.sp,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -860,7 +924,7 @@ private fun CarionActionItem(
                                     .clickable(enabled = !busy) { onSelectClarification(option) }
                                     .padding(horizontal = 10.dp, vertical = 5.dp)
                             ) {
-                                Text(option, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                                Text(option, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
@@ -884,11 +948,11 @@ private fun CarionActionItem(
                     ) {
                         if (isDestructive) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(15.dp))
+                                Icon(Icons.Outlined.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "Acción destructiva (restaurable 30 días)",
-                                    fontSize = 11.sp,
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.error
                                 )
@@ -901,7 +965,7 @@ private fun CarionActionItem(
                                 verticalAlignment = Alignment.Top
                             ) {
                                 Icon(
-                                    imageVector = if (tc.isDeletion) Icons.Default.Delete else Icons.Default.Bolt,
+                                    imageVector = if (tc.isDeletion) Icons.Outlined.Delete else Icons.Outlined.Bolt,
                                     contentDescription = null,
                                     tint = if (tc.isDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(14.dp).padding(top = 2.dp)
@@ -910,14 +974,14 @@ private fun CarionActionItem(
                                 Column {
                                     Text(
                                         text = tc.label,
-                                        fontSize = 12.sp,
+                                        style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.Bold,
                                         color = if (tc.isDeletion) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                                     )
                                     if (tc.detail.isNotBlank()) {
                                         Text(
                                             text = tc.detail,
-                                            fontSize = 11.sp,
+                                            style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -935,11 +999,11 @@ private fun CarionActionItem(
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                             ) {
-                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = if (isDestructive) "Confirmar eliminación" else "Confirmar",
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
@@ -949,14 +1013,14 @@ private fun CarionActionItem(
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                             ) {
-                                Text("Cancelar", fontSize = 12.sp)
+                                Text("Cancelar", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
                 } else if (action.status == "cancelled") {
                     Text(
                         text = "Acción cancelada",
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else if (action.status == "confirmed") {
@@ -978,7 +1042,7 @@ private fun CarionActionItem(
                                 ) {
                                     Text(
                                         text = "${if (res.ok) "✓" else "✕"} ${res.message}",
-                                        fontSize = 11.5.sp,
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = if (res.ok) StatusOnlineEmerald else MaterialTheme.colorScheme.error,
                                         modifier = Modifier.weight(1f)
                                     )
@@ -987,13 +1051,13 @@ private fun CarionActionItem(
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
                                                 text = res.issueCode ?: "Ver",
-                                                fontFamily = FontFamily.Monospace,
-                                                fontSize = 10.5.sp,
+                                                fontFamily = KinetyMono,
+                                                style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.primary
                                             )
                                             Icon(
-                                                Icons.AutoMirrored.Filled.OpenInNew,
+                                                Icons.AutoMirrored.Outlined.OpenInNew,
                                                 contentDescription = "Abrir issue",
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(13.dp)
@@ -1006,7 +1070,7 @@ private fun CarionActionItem(
                     } else if (action.action != "answer") {
                         Text(
                             text = "✓ Acción ejecutada",
-                            fontSize = 11.sp,
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Medium,
                             color = StatusOnlineEmerald
                         )
@@ -1020,16 +1084,16 @@ private fun CarionActionItem(
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Restaurar eliminadas", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Restaurar eliminadas", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
                     if (action.restorations.isNotEmpty()) {
                         Text(
                             text = "↺ Eliminaciones restauradas correctamente",
-                            fontSize = 11.sp,
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = StatusOnlineEmerald
                         )
@@ -1043,22 +1107,22 @@ private fun CarionActionItem(
                     ) {
                         IconButton(
                             onClick = { onRate(if (action.userRating == 1) 0 else 1) },
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(40.dp).semantics { selected = action.userRating == 1 }
                         ) {
                             Icon(
-                                Icons.Default.ThumbUp,
-                                contentDescription = "Útil",
+                                Icons.Outlined.ThumbUp,
+                                contentDescription = "Respuesta útil",
                                 tint = if (action.userRating == 1) StatusOnlineEmerald else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(17.dp)
                             )
                         }
                         IconButton(
                             onClick = { onRate(if (action.userRating == -1) 0 else -1) },
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(40.dp).semantics { selected = action.userRating == -1 }
                         ) {
                             Icon(
-                                Icons.Default.ThumbDown,
-                                contentDescription = "No útil",
+                                Icons.Outlined.ThumbDown,
+                                contentDescription = "Respuesta no útil",
                                 tint = if (action.userRating == -1) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                 modifier = Modifier.size(14.dp)
                             )

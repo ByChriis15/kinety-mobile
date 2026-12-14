@@ -1,5 +1,6 @@
 package com.apps.kinety_mobile.ui.components
 
+import com.apps.kinety_mobile.ui.theme.KinetyMono
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,8 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -72,7 +73,7 @@ fun ProjectCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Folder,
+                            imageVector = Icons.Outlined.Folder,
                             contentDescription = null,
                             tint = accent,
                             modifier = Modifier.size(21.dp)
@@ -101,8 +102,8 @@ fun ProjectCard(
                             ) {
                                 Text(
                                     text = project.key,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.sp,
+                                    fontFamily = KinetyMono,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = accent,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -123,7 +124,7 @@ fun ProjectCard(
                 }
 
                 Icon(
-                    imageVector = Icons.Default.ChevronRight,
+                    imageVector = Icons.Outlined.ChevronRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
@@ -139,13 +140,13 @@ fun ProjectCard(
             ) {
                 Text(
                     text = "${project.doneCount} de ${project.issueCount} completadas",
-                    fontSize = 11.5.sp,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     text = "${(progress * 100).toInt()}%",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.5.sp,
+                    fontFamily = KinetyMono,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = accent
                 )

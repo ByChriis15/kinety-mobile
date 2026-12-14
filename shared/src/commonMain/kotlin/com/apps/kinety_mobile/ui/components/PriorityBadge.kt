@@ -50,7 +50,7 @@ fun PriorityBadge(
             Text(
                 text = priority.displayName,
                 color = priority.color,
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold
             )
         }
