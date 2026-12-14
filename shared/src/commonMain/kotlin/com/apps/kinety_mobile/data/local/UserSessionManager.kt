@@ -21,6 +21,7 @@ class UserSessionManager(private val dataStore: DataStore<Preferences>) {
         private val KEY_USER_NAME = stringPreferencesKey("user_name")
         private val KEY_USER_EMAIL = stringPreferencesKey("user_email")
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         private val KEY_LAST_PROJECT_ID = stringPreferencesKey("last_project_id")
         private val KEY_ACTIVE_WORKSPACE_ID = stringPreferencesKey("active_workspace_id")
         private val KEY_CLERK_CLIENT_TOKEN = stringPreferencesKey("clerk_client_token")
@@ -66,6 +67,11 @@ class UserSessionManager(private val dataStore: DataStore<Preferences>) {
 
     val themeModeFlow: Flow<AppThemeMode> = dataStore.data.map { prefs ->
         AppThemeMode.fromName(prefs[KEY_THEME_MODE])
+    }
+
+    /** Vibración al tocar: activada por defecto. */
+    val hapticsEnabledFlow: Flow<Boolean> = dataStore.data.map { prefs ->
+        prefs[KEY_HAPTICS_ENABLED] ?: true
     }
 
     val lastProjectIdFlow: Flow<String?> = dataStore.data.map { prefs ->
@@ -124,6 +130,12 @@ class UserSessionManager(private val dataStore: DataStore<Preferences>) {
     suspend fun setThemeMode(mode: AppThemeMode) {
         dataStore.edit { prefs ->
             prefs[KEY_THEME_MODE] = mode.name
+        }
+    }
+
+    suspend fun setHapticsEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_HAPTICS_ENABLED] = enabled
         }
     }
 

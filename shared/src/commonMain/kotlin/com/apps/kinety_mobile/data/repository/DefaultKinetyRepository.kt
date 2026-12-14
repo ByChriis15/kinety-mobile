@@ -29,6 +29,12 @@ import com.apps.kinety_mobile.data.model.ReviewSessionItem
 import com.apps.kinety_mobile.data.model.ReviewSeverity
 import com.apps.kinety_mobile.data.model.ReviewSignalResponse
 import com.apps.kinety_mobile.data.model.ReviewStreamEvent
+import com.apps.kinety_mobile.data.model.Ticket
+import com.apps.kinety_mobile.data.model.TicketApp
+import com.apps.kinety_mobile.data.model.TicketInbox
+import com.apps.kinety_mobile.data.model.TicketMessage
+import com.apps.kinety_mobile.data.model.TicketPage
+import com.apps.kinety_mobile.data.model.TicketText
 import com.apps.kinety_mobile.data.model.User
 import com.apps.kinety_mobile.data.model.Workspace
 import com.apps.kinety_mobile.data.remote.ClerkAuthClient
@@ -39,6 +45,7 @@ import com.apps.kinety_mobile.data.remote.KinetyApiClient
 import com.apps.kinety_mobile.data.remote.KinetyHttpException
 import com.apps.kinety_mobile.platform.ConnectivityMonitor
 import com.apps.kinety_mobile.data.remote.RemoteReviewApiClient
+import com.apps.kinety_mobile.data.remote.TicketsApiClient
 import com.apps.kinety_mobile.ui.theme.AppThemeMode
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -164,6 +171,7 @@ class DefaultKinetyRepository(
 
     // Session & preferences streams exposed through SSOT
     override val themeModeFlow: Flow<AppThemeMode> = sessionManager.themeModeFlow
+    override val hapticsEnabledFlow: Flow<Boolean> = sessionManager.hapticsEnabledFlow
     override val isLoggedInFlow: Flow<Boolean> = sessionManager.isLoggedInFlow
     override val rememberMeFlow: Flow<Boolean> = sessionManager.rememberMeFlow
     override val authModeFlow: Flow<AuthMode> = sessionManager.authModeFlow
@@ -173,6 +181,10 @@ class DefaultKinetyRepository(
 
     override suspend fun setThemeMode(mode: AppThemeMode) = withContext(ioDispatcher) {
         sessionManager.setThemeMode(mode)
+    }
+
+    override suspend fun setHapticsEnabled(enabled: Boolean) = withContext(ioDispatcher) {
+        sessionManager.setHapticsEnabled(enabled)
     }
 
     override suspend fun setLastProjectId(projectId: String?) = withContext(ioDispatcher) {
@@ -796,6 +808,7 @@ class DefaultKinetyRepository(
 
             refreshProjects()
             refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+            com.apps.kinety_mobile.platform.SyncHooks.notifySynced()
         } finally {
             _isSyncingFlow.value = false
         }
@@ -889,6 +902,12 @@ class DefaultKinetyRepository(
         currentProjectFilter = projectIdFilter
         currentSearchQuery = searchQuery
         _issuesFlow.value = dbHelper.getIssues(statusFilter, projectIdFilter, searchQuery)
+    }
+
+    override suspend fun getActiveIssuesSnapshot(limit: Int): List<Issue> = withContext(ioDispatcher) {
+        dbHelper.getIssues(null, null, null)
+            .filter { it.status != IssueStatus.DONE && it.status != IssueStatus.CANCELLED }
+            .take(limit)
     }
 
     override suspend fun getIssuesForProject(projectId: String): List<Issue> = withContext(ioDispatcher) {
@@ -1858,5 +1877,84 @@ class DefaultKinetyRepository(
             refreshIssues()
         }
         result
+    }
+
+    // -------------------------------------------------------------------------
+    // Soporte (tickets)
+    // -------------------------------------------------------------------------
+
+    private var ticketAppsCache: Pair<String, List<TicketApp>>? = null
+
+    private suspend fun ticketApps(wsId: String, forceRefresh: Boolean): Result<List<TicketApp>> {
+        ticketAppsCache?.let { (cachedWs, apps) -> if (!forceRefresh && cachedWs == wsId) return Result.success(apps) }
+        val res = executeAuthenticated { token -> TicketsApiClient.listApps(baseUrl, token, wsId) }
+        res.getOrNull()?.let { ticketAppsCache = wsId to it }
+        return res
+    }
+
+    private fun ticketsOfflineError(): Result<Nothing> =
+        Result.failure(IllegalStateException("Inicia sesión con tu servidor Kinety para ver los tickets"))
+
+    override suspend fun listTickets(inbox: TicketInbox, search: String?): Result<TicketPage> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext ticketsOfflineError()
+        val wsId = runCatching { requireActiveWorkspaceId() }.getOrElse { return@withContext Result.failure(it) }
+        val apps = ticketApps(wsId, forceRefresh = true).getOrElse { return@withContext Result.failure(it) }
+            .filter { it.isActive }
+        if (apps.isEmpty()) return@withContext Result.success(TicketPage(emptyList(), 0))
+        val query = inbox.toQuery().copy(search = search)
+        val results = coroutineScope {
+            apps.map { app ->
+                async {
+                    app to executeAuthenticated { token -> TicketsApiClient.listTickets(baseUrl, token, app.id, query) }
+                }
+            }.map { it.await() }
+        }
+        // Si todas las apps fallan, se muestra el error; si solo algunas, se muestran las que respondieron.
+        if (results.all { it.second.isFailure }) {
+            return@withContext Result.failure(results.first().second.exceptionOrNull() ?: IllegalStateException("No se pudieron cargar los tickets"))
+        }
+        val merged = results.flatMap { (app, res) ->
+            res.getOrNull()?.tickets.orEmpty().map { it.copy(appName = app.name) }
+        }.sortedByDescending { TicketText.parseMillis(it.updatedAt) ?: 0L }
+        Result.success(TicketPage(merged, results.sumOf { it.second.getOrNull()?.total ?: 0 }))
+    }
+
+    override suspend fun getTicket(ticketId: String, appId: String?): Result<Ticket> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext ticketsOfflineError()
+        val byApp = !appId.isNullOrBlank() && !ticketId.startsWith("tkt_")
+        val res = executeAuthenticated { token ->
+            if (byApp) TicketsApiClient.getTicket(baseUrl, token, appId!!, ticketId)
+            else TicketsApiClient.resolveTicket(baseUrl, token, ticketId)
+        }
+        res.map { ticket ->
+            val name = ticketAppsCache?.second?.firstOrNull { it.id == ticket.appId }?.name
+            if (ticket.appName.isBlank() && name != null) ticket.copy(appName = name) else ticket
+        }
+    }
+
+    override suspend fun updateTicket(
+        ticket: Ticket,
+        status: String?,
+        severity: String?,
+        assigneeId: String?,
+        rejectionReason: String?
+    ): Result<Ticket> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext ticketsOfflineError()
+        // El PATCH devuelve solo el ticket plano: se conservan mensajes, adjuntos y app del detalle.
+        executeAuthenticated { token ->
+            TicketsApiClient.updateTicket(baseUrl, token, ticket.appId, ticket.id, status, severity, assigneeId, rejectionReason)
+        }.map { updated ->
+            updated.copy(
+                appName = ticket.appName,
+                messages = ticket.messages,
+                attachments = ticket.attachments,
+                promotedIssue = updated.promotedIssue ?: ticket.promotedIssue
+            )
+        }
+    }
+
+    override suspend fun replyToTicket(ticket: Ticket, content: String): Result<TicketMessage> = withContext(ioDispatcher) {
+        if (!isRemoteMode()) return@withContext ticketsOfflineError()
+        executeAuthenticated { token -> TicketsApiClient.replyToTicket(baseUrl, token, ticket.appId, ticket.id, content) }
     }
 }

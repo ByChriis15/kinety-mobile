@@ -15,6 +15,8 @@ import com.apps.kinety_mobile.ui.screens.projects.ProjectsViewModel
 import com.apps.kinety_mobile.ui.screens.review.ReviewHubViewModel
 import com.apps.kinety_mobile.ui.screens.settings.SettingsViewModel
 import com.apps.kinety_mobile.ui.screens.splash.SplashViewModel
+import com.apps.kinety_mobile.ui.screens.tickets.TicketDetailViewModel
+import com.apps.kinety_mobile.ui.screens.tickets.TicketsViewModel
 
 /**
  * Centralized [ViewModelProvider.Factory] that injects the [com.apps.kinety_mobile.data.repository.KinetyRepository]
@@ -64,6 +66,15 @@ object KinetyViewModelFactory {
         }
         initializer {
             ReviewHubViewModel(repository = KinetyGraph.container.kinetyRepository)
+        }
+        initializer {
+            TicketsViewModel(repository = KinetyGraph.container.kinetyRepository)
+        }
+        initializer {
+            TicketDetailViewModel(
+                savedStateHandle = createSavedStateHandle(),
+                repository = KinetyGraph.container.kinetyRepository
+            )
         }
     }
 }

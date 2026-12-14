@@ -17,6 +17,10 @@ import com.apps.kinety_mobile.data.model.Project
 import com.apps.kinety_mobile.data.model.ProjectModule
 import com.apps.kinety_mobile.data.model.ReviewFinalizeResult
 import com.apps.kinety_mobile.data.model.ReviewSession
+import com.apps.kinety_mobile.data.model.Ticket
+import com.apps.kinety_mobile.data.model.TicketInbox
+import com.apps.kinety_mobile.data.model.TicketMessage
+import com.apps.kinety_mobile.data.model.TicketPage
 import com.apps.kinety_mobile.data.model.ReviewSessionItem
 import com.apps.kinety_mobile.data.model.ReviewSeverity
 import com.apps.kinety_mobile.data.model.ReviewSignalResponse
@@ -56,6 +60,7 @@ interface KinetyRepository {
 
     // Session & preferences streams
     val themeModeFlow: Flow<AppThemeMode>
+    val hapticsEnabledFlow: Flow<Boolean>
     val isLoggedInFlow: Flow<Boolean>
     val rememberMeFlow: Flow<Boolean>
     val authModeFlow: Flow<AuthMode>
@@ -64,6 +69,7 @@ interface KinetyRepository {
     val userIdFlow: Flow<String>
 
     suspend fun setThemeMode(mode: AppThemeMode)
+    suspend fun setHapticsEnabled(enabled: Boolean)
     suspend fun setLastProjectId(projectId: String?)
 
     // Connection & Auth
@@ -119,6 +125,8 @@ interface KinetyRepository {
         searchQuery: String? = null
     )
     suspend fun getIssuesForProject(projectId: String): List<Issue>
+    /** Issues activas (no hechas ni canceladas) guardadas en el teléfono, sin tocar filtros ni red. Para el widget. */
+    suspend fun getActiveIssuesSnapshot(limit: Int = 20): List<Issue>
     suspend fun getIssueById(id: String, forceRemote: Boolean = false): Issue?
     suspend fun createIssue(issue: Issue): Result<Issue>
     suspend fun updateIssue(issue: Issue): Result<Issue>
@@ -225,4 +233,17 @@ interface KinetyRepository {
         projectId: String,
         priority: String? = null
     ): Result<Pair<String, String>>
+
+    // Soporte (tickets de las apps conectadas, igual que la web)
+    suspend fun listTickets(inbox: TicketInbox, search: String? = null): Result<TicketPage>
+    /** Con [appId] usa la ruta de la app; sin él (o con un `tkt_…`) el backend resuelve la app. */
+    suspend fun getTicket(ticketId: String, appId: String? = null): Result<Ticket>
+    suspend fun updateTicket(
+        ticket: Ticket,
+        status: String? = null,
+        severity: String? = null,
+        assigneeId: String? = null,
+        rejectionReason: String? = null
+    ): Result<Ticket>
+    suspend fun replyToTicket(ticket: Ticket, content: String): Result<TicketMessage>
 }

@@ -29,7 +29,7 @@ class KinetyDatabaseHelper(driver: SQLiteDriver, path: String) : SQLiteOpenHelpe
 
     companion object {
         const val DATABASE_NAME = "kinety_mobile.db"
-        const val DATABASE_VERSION = 3
+        const val DATABASE_VERSION = 4
 
         private const val TABLE_USERS = "users"
         private const val TABLE_PROJECTS = "projects"
@@ -127,7 +127,9 @@ class KinetyDatabaseHelper(driver: SQLiteDriver, path: String) : SQLiteOpenHelpe
                 workspace_id TEXT,
                 read INTEGER DEFAULT 0,
                 archived INTEGER DEFAULT 0,
-                created_at TEXT
+                created_at TEXT,
+                ticket_id TEXT,
+                app_id TEXT
             )
             """.trimIndent()
         )
@@ -149,6 +151,12 @@ class KinetyDatabaseHelper(driver: SQLiteDriver, path: String) : SQLiteOpenHelpe
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion == 3) {
+            // v4 solo añade a la caché de notificaciones el ticket y la app; no se pierde nada más.
+            db.execSQL("ALTER TABLE $TABLE_NOTIFICATIONS ADD COLUMN ticket_id TEXT")
+            db.execSQL("ALTER TABLE $TABLE_NOTIFICATIONS ADD COLUMN app_id TEXT")
+            return
+        }
         db.execSQL("DROP TABLE IF EXISTS $TABLE_PENDING_OPS")
         db.execSQL("DROP TABLE IF EXISTS $TABLE_NOTIFICATIONS")
         db.execSQL("DROP TABLE IF EXISTS $TABLE_ISSUES")
@@ -383,6 +391,8 @@ class KinetyDatabaseHelper(driver: SQLiteDriver, path: String) : SQLiteOpenHelpe
                     put("read", if (n.read) 1 else 0)
                     put("archived", if (n.archived) 1 else 0)
                     put("created_at", n.createdAt)
+                    put("ticket_id", n.ticketId)
+                    put("app_id", n.appId)
                 }
                 db.insertWithOnConflict(TABLE_NOTIFICATIONS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             }
@@ -395,7 +405,7 @@ class KinetyDatabaseHelper(driver: SQLiteDriver, path: String) : SQLiteOpenHelpe
     fun getNotifications(): List<KinetyNotification> {
         val list = mutableListOf<KinetyNotification>()
         val cursor = readableDatabase.rawQuery(
-            "SELECT id, type, title, detail, issue_id, workspace_id, read, archived, created_at FROM $TABLE_NOTIFICATIONS ORDER BY created_at DESC",
+            "SELECT id, type, title, detail, issue_id, workspace_id, read, archived, created_at, ticket_id, app_id FROM $TABLE_NOTIFICATIONS ORDER BY created_at DESC",
             null
         )
         cursor.use {
@@ -410,7 +420,9 @@ class KinetyDatabaseHelper(driver: SQLiteDriver, path: String) : SQLiteOpenHelpe
                         workspaceId = it.getString(5),
                         read = it.getInt(6) == 1,
                         archived = it.getInt(7) == 1,
-                        createdAt = it.getString(8) ?: ""
+                        createdAt = it.getString(8) ?: "",
+                        ticketId = it.getString(9),
+                        appId = it.getString(10)
                     )
                 )
             }

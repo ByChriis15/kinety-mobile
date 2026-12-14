@@ -696,7 +696,9 @@ object KinetyApiClient {
                             workspaceId = o.optString("workspace_id").takeIf { it.isNotBlank() && it != "null" },
                             read = o.optBoolean("read", false),
                             archived = o.optBoolean("archived", false),
-                            createdAt = o.optString("created_at", "")
+                            createdAt = o.optString("created_at", ""),
+                            ticketId = o.optCleanString("ticket_id"),
+                            appId = o.optCleanString("app_id")
                         )
                     )
                 }

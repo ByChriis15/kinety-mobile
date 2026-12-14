@@ -19,6 +19,10 @@ sealed class Screen(val route: String) {
             return "upsert_issue?issueId=$i&projectId=$p"
         }
     }
+    object Tickets : Screen("tickets")
+    object TicketDetail : Screen("ticket/{ticketId}") {
+        fun createRoute(ticketId: String) = "ticket/$ticketId"
+    }
     object Settings : Screen("settings")
     object RemoteReview : Screen("remote_review")
     object LiveReviewSession : Screen("live_review/{sessionId}") {
