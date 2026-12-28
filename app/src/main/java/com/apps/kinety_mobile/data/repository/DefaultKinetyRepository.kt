@@ -39,12 +39,14 @@ import com.apps.kinety_mobile.data.remote.NetworkConnectivityMonitor
 import com.apps.kinety_mobile.data.remote.RemoteReviewApiClient
 import com.apps.kinety_mobile.notifications.KinetyNotificationHelper
 import com.apps.kinety_mobile.ui.theme.AppThemeMode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -59,13 +61,17 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Default implementation of [KinetyRepository].
@@ -203,13 +209,20 @@ class DefaultKinetyRepository(
 
     private val projectLastFetchedMs = ConcurrentHashMap<String, Long>()
     private val projectMembersCache = ConcurrentHashMap<String, List<User>>()
+    private val inFlightProjectFetches = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
+    private val workspaceGeneration = AtomicLong(0L)
+    private val activeSyncCount = AtomicInteger(0)
+    private val activeIssueLoadCount = AtomicInteger(0)
     private val projectCacheTtlMs = 45_000L
 
     private var cachedClerkJwt: String? = null
     private var cachedClerkJwtTimeMs: Long = 0L
 
+    @Volatile
     private var currentStatusFilter: String? = null
+    @Volatile
     private var currentProjectFilter: String? = null
+    @Volatile
     private var currentSearchQuery: String? = null
 
     private val baseUrl: String
@@ -318,18 +331,27 @@ class DefaultKinetyRepository(
         }
     }
 
+    private fun resetWorkspaceCacheState() {
+        workspaceGeneration.incrementAndGet()
+        projectLastFetchedMs.clear()
+        projectMembersCache.clear()
+        inFlightProjectFetches.clear()
+        currentProjectFilter = null
+        dbHelper.clearWorkspaceData()
+        _projectsFlow.value = emptyList()
+        _issuesFlow.value = emptyList()
+        _activeChatIdFlow.value = null
+        _aiActionsFlow.value = emptyList()
+    }
+
     private suspend fun clearLocalSessionOnly() {
         stopRealtimeSync()
         cachedClerkJwt = null
         cachedClerkJwtTimeMs = 0L
-        projectLastFetchedMs.clear()
-        projectMembersCache.clear()
-        dbHelper.clearWorkspaceData()
+        resetWorkspaceCacheState()
         dbHelper.clearNotifications()
         dbHelper.clearPendingOps()
         _pendingOpsCountFlow.value = 0
-        _projectsFlow.value = emptyList()
-        _issuesFlow.value = emptyList()
         _workspacesFlow.value = emptyList()
         _activeWorkspaceFlow.value = null
         _pendingInvitationsFlow.value = emptyList()
@@ -337,8 +359,6 @@ class DefaultKinetyRepository(
         _notificationsFlow.value = emptyList()
         _unreadCountFlow.value = 0
         _agentChatsFlow.value = emptyList()
-        _aiActionsFlow.value = emptyList()
-        _activeChatIdFlow.value = null
         KinetyNotificationHelper.cancelBackgroundSync(appContext)
         sessionManager.clearSession()
     }
@@ -496,6 +516,8 @@ class DefaultKinetyRepository(
         val meResult = KinetyApiClient.getMe(baseUrl, complete.jwt)
         return meResult.fold(
             onSuccess = { user ->
+                // Clear any local seed/previous workspace cache before entering the remote account
+                resetWorkspaceCacheState()
                 // Silently mint a long-lived device PAT so mobile sessions never expire
                 KinetyApiClient.createPersonalAccessToken(baseUrl, complete.jwt, "Kinety Mobile")
                     .getOrNull()
@@ -526,6 +548,7 @@ class DefaultKinetyRepository(
         val meResult = KinetyApiClient.getMe(baseUrl, cleanToken)
         meResult.fold(
             onSuccess = { user ->
+                resetWorkspaceCacheState()
                 sessionManager.saveSession(user.id, user.name, user.email, rememberMe, AuthMode.PAT)
                 refreshAll()
                 Result.success(user)
@@ -564,13 +587,10 @@ class DefaultKinetyRepository(
                 sessionManager.clerkClientTokenFlow.first()
             )
         }
+        stopRealtimeSync()
         cachedClerkJwt = null
         cachedClerkJwtTimeMs = 0L
-        projectLastFetchedMs.clear()
-        projectMembersCache.clear()
-        dbHelper.clearWorkspaceData()
-        _projectsFlow.value = emptyList()
-        _issuesFlow.value = emptyList()
+        resetWorkspaceCacheState()
         _workspacesFlow.value = emptyList()
         _activeWorkspaceFlow.value = null
         _pendingInvitationsFlow.value = emptyList()
@@ -578,8 +598,6 @@ class DefaultKinetyRepository(
         _notificationsFlow.value = emptyList()
         _unreadCountFlow.value = 0
         _agentChatsFlow.value = emptyList()
-        _aiActionsFlow.value = emptyList()
-        _activeChatIdFlow.value = null
         KinetyNotificationHelper.cancelBackgroundSync(appContext)
         sessionManager.clearSession()
     }
@@ -772,7 +790,10 @@ class DefaultKinetyRepository(
     // SYNC, WORKSPACES, PROJECTS, ISSUES
     // ==========================================
     override suspend fun refreshAll() = withContext(ioDispatcher) {
-        _isSyncingFlow.value = true
+        val syncGen = workspaceGeneration.get()
+        if (activeSyncCount.incrementAndGet() > 0) {
+            _isSyncingFlow.value = true
+        }
         try {
             if (isRemoteMode()) {
                 // First flush any queued offline mutations before pulling remote state
@@ -784,15 +805,21 @@ class DefaultKinetyRepository(
                     val err = wsResult.exceptionOrNull()
                     if (err is KinetyHttpException && err.code == 401) return@withContext
                 }
+                if (workspaceGeneration.get() != syncGen) return@withContext
                 val token = getActiveBearerToken()
                 if (!token.isNullOrBlank()) {
-                    val workspaces = wsResult.getOrDefault(emptyList())
-                    _workspacesFlow.value = workspaces
-                    val savedWsId = sessionManager.activeWorkspaceIdFlow.first()
-                    val activeWs = workspaces.firstOrNull { it.id == savedWsId } ?: workspaces.firstOrNull()
-                    _activeWorkspaceFlow.value = activeWs
-                    if (activeWs != null && activeWs.id != savedWsId) {
-                        sessionManager.setActiveWorkspaceId(activeWs.id)
+                    val activeWs = if (wsResult.isSuccess) {
+                        val workspaces = wsResult.getOrDefault(emptyList())
+                        _workspacesFlow.value = workspaces
+                        val savedWsId = sessionManager.activeWorkspaceIdFlow.first()
+                        val resolved = workspaces.firstOrNull { it.id == savedWsId } ?: workspaces.firstOrNull()
+                        _activeWorkspaceFlow.value = resolved
+                        if (resolved != null && resolved.id != savedWsId) {
+                            sessionManager.setActiveWorkspaceId(resolved.id)
+                        }
+                        resolved
+                    } else {
+                        _activeWorkspaceFlow.value
                     }
 
                     // Always fetch pending invitations for the current user even if workspaces is empty
@@ -803,31 +830,28 @@ class DefaultKinetyRepository(
                     _initialWorkspaceSyncDoneFlow.value = true
 
                     val remoteProjects = KinetyApiClient.listProjects(baseUrl, token, activeWs?.id).getOrNull()
+                    if (workspaceGeneration.get() != syncGen) return@withContext
                     if (remoteProjects != null) {
-                        val projectIds = remoteProjects.map { it.id }.toSet()
                         dbHelper.replaceProjectsForWorkspace(remoteProjects)
+                        dbHelper.deleteLocalOrphanIssues()
                         refreshProjects()
 
                         coroutineScope {
-                            val myIssuesDeferred = async {
-                                KinetyApiClient.listMyIssues(baseUrl, token, activeWs?.id)
-                                    .getOrDefault(emptyList())
-                                    .filter { it.projectId in projectIds }
+                            val issuesDeferred = async {
+                                fetchProjectsIssuesParallel(
+                                    token = token,
+                                    workspaceId = activeWs?.id,
+                                    projects = remoteProjects,
+                                    syncGeneration = syncGen
+                                )
                             }
                             val notifsDeferred = async { refreshNotifications() }
-
-                            val personalIssues = myIssuesDeferred.await()
-                            dbHelper.deleteLocalOrphanIssues()
-                            dbHelper.upsertIssues(personalIssues)
+                            issuesDeferred.await()
                             notifsDeferred.await()
-                        }
-
-                        val selectedProj = currentProjectFilter
-                        if (!selectedProj.isNullOrBlank() && selectedProj in projectIds) {
-                            fetchProjectIssuesInternal(baseUrl, token, selectedProj)
                         }
                     }
 
+                    if (workspaceGeneration.get() != syncGen) return@withContext
                     if (activeWs != null) {
                         refreshAgentChats(activeWs.id)
                     }
@@ -840,10 +864,15 @@ class DefaultKinetyRepository(
                 _initialWorkspaceSyncDoneFlow.value = true
             }
 
-            refreshProjects()
-            refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+            if (workspaceGeneration.get() == syncGen) {
+                refreshProjects()
+                refreshIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+            }
         } finally {
-            _isSyncingFlow.value = false
+            if (activeSyncCount.decrementAndGet() <= 0) {
+                activeSyncCount.set(0)
+                _isSyncingFlow.value = false
+            }
         }
     }
 
@@ -851,14 +880,7 @@ class DefaultKinetyRepository(
         val target = _workspacesFlow.value.firstOrNull { it.id == workspaceId } ?: return@withContext
         _activeWorkspaceFlow.value = target
         sessionManager.setActiveWorkspaceId(target.id)
-        projectLastFetchedMs.clear()
-        projectMembersCache.clear()
-        currentProjectFilter = null
-        dbHelper.clearWorkspaceData()
-        _projectsFlow.value = emptyList()
-        _issuesFlow.value = emptyList()
-        _activeChatIdFlow.value = null
-        _aiActionsFlow.value = emptyList()
+        resetWorkspaceCacheState()
         refreshAll()
     }
 
@@ -947,20 +969,47 @@ class DefaultKinetyRepository(
 
         if (!isRemoteMode()) return@withContext
         val token = getActiveBearerToken() ?: return@withContext
+        val syncGen = workspaceGeneration.get()
 
         if (projectId == null) {
-            if (forceRefresh) {
+            val projects = _projectsFlow.value
+            if (projects.isEmpty()) {
+                if (forceRefresh) {
+                    refreshAll()
+                }
+                return@withContext
+            }
+
+            val now = System.currentTimeMillis()
+            val targetProjects = if (forceRefresh) {
+                projects
+            } else {
+                projects.filter { proj ->
+                    val lastFetched = projectLastFetchedMs[proj.id] ?: 0L
+                    (now - lastFetched) > projectCacheTtlMs
+                }
+            }
+            if (targetProjects.isEmpty()) return@withContext
+
+            if (activeIssueLoadCount.incrementAndGet() > 0) {
                 _isLoadingIssuesFlow.value = true
-                try {
-                    val wsId = _activeWorkspaceFlow.value?.id
-                    val validProjectIds = _projectsFlow.value.map { it.id }.toSet()
-                    val personal = KinetyApiClient.listMyIssues(baseUrl, token, wsId)
-                        .getOrDefault(emptyList())
-                        .filter { it.projectId in validProjectIds }
-                    dbHelper.upsertIssues(personal)
+            }
+            try {
+                fetchProjectsIssuesParallel(
+                    token = token,
+                    workspaceId = _activeWorkspaceFlow.value?.id,
+                    projects = targetProjects,
+                    syncGeneration = syncGen
+                )
+                if (workspaceGeneration.get() == syncGen) {
                     refreshProjects()
-                    _issuesFlow.value = dbHelper.getIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
-                } finally {
+                    if (currentProjectFilter == null) {
+                        _issuesFlow.value = dbHelper.getIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+                    }
+                }
+            } finally {
+                if (activeIssueLoadCount.decrementAndGet() <= 0) {
+                    activeIssueLoadCount.set(0)
                     _isLoadingIssuesFlow.value = false
                 }
             }
@@ -972,23 +1021,103 @@ class DefaultKinetyRepository(
         val isStale = (System.currentTimeMillis() - lastFetched) > projectCacheTtlMs
         if (!forceRefresh && !isStale) return@withContext
 
-        _isLoadingIssuesFlow.value = true
+        if (activeIssueLoadCount.incrementAndGet() > 0) {
+            _isLoadingIssuesFlow.value = true
+        }
         try {
-            fetchProjectIssuesInternal(baseUrl, token, projectId)
-            refreshProjects()
-            if (currentProjectFilter == projectId) {
-                _issuesFlow.value = dbHelper.getIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+            fetchProjectIssuesInternal(baseUrl, token, projectId, syncGen)
+            if (workspaceGeneration.get() == syncGen) {
+                refreshProjects()
+                if (currentProjectFilter == projectId) {
+                    _issuesFlow.value = dbHelper.getIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+                }
             }
         } finally {
-            _isLoadingIssuesFlow.value = false
+            if (activeIssueLoadCount.decrementAndGet() <= 0) {
+                activeIssueLoadCount.set(0)
+                _isLoadingIssuesFlow.value = false
+            }
         }
     }
 
-    private suspend fun fetchProjectIssuesInternal(baseUrl: String, token: String, projectId: String) {
-        val remote = KinetyApiClient.listProjectIssues(baseUrl, token, projectId).getOrNull()
-        if (remote != null) {
-            dbHelper.replaceIssuesForProject(projectId, remote)
-            projectLastFetchedMs[projectId] = System.currentTimeMillis()
+    private suspend fun fetchProjectsIssuesParallel(
+        token: String,
+        workspaceId: String?,
+        projects: List<Project>,
+        syncGeneration: Long
+    ) {
+        if (projects.isEmpty()) return
+        val semaphore = Semaphore(permits = 6)
+        val results = coroutineScope {
+            projects.map { project ->
+                async {
+                    semaphore.withPermit {
+                        if (workspaceGeneration.get() != syncGeneration) {
+                            return@withPermit project.id to false
+                        }
+                        val ok = fetchProjectIssuesInternal(baseUrl, token, project.id, syncGeneration)
+                        if (ok && workspaceGeneration.get() == syncGeneration) {
+                            refreshProjects()
+                            if (currentProjectFilter == null || currentProjectFilter == project.id) {
+                                _issuesFlow.value = dbHelper.getIssues(
+                                    currentStatusFilter,
+                                    currentProjectFilter,
+                                    currentSearchQuery
+                                )
+                            }
+                        }
+                        project.id to ok
+                    }
+                }
+            }.awaitAll()
+        }
+
+        if (workspaceGeneration.get() != syncGeneration) return
+
+        // Fallback: if any project endpoint failed, merge personal issues for those failed projects
+        val failedProjectIds = results.filterNot { it.second }.map { it.first }.toSet()
+        if (failedProjectIds.isNotEmpty()) {
+            val fallbackIssues = KinetyApiClient.listMyIssues(baseUrl, token, workspaceId)
+                .getOrDefault(emptyList())
+                .filter { it.projectId in failedProjectIds }
+            if (fallbackIssues.isNotEmpty() && workspaceGeneration.get() == syncGeneration) {
+                dbHelper.upsertIssues(fallbackIssues)
+            }
+        }
+    }
+
+    private suspend fun fetchProjectIssuesInternal(
+        baseUrl: String,
+        token: String,
+        projectId: String,
+        syncGeneration: Long
+    ): Boolean {
+        val key = "$syncGeneration:$projectId"
+        val newDeferred = CompletableDeferred<Boolean>()
+        val existing = inFlightProjectFetches.putIfAbsent(key, newDeferred)
+        if (existing != null) {
+            return existing.await()
+        }
+        var succeeded = false
+        try {
+            if (workspaceGeneration.get() != syncGeneration) return false
+            var result = KinetyApiClient.listProjectIssues(baseUrl, token, projectId)
+            val err = result.exceptionOrNull()
+            if (err is KinetyHttpException && err.code == 401) {
+                result = executeAuthenticated { freshToken ->
+                    KinetyApiClient.listProjectIssues(baseUrl, freshToken, projectId)
+                }
+            }
+            val remote = result.getOrNull()
+            if (remote != null && workspaceGeneration.get() == syncGeneration) {
+                dbHelper.replaceIssuesForProject(projectId, remote)
+                projectLastFetchedMs[projectId] = System.currentTimeMillis()
+                succeeded = true
+            }
+            return succeeded
+        } finally {
+            newDeferred.complete(succeeded)
+            inFlightProjectFetches.remove(key, newDeferred)
         }
     }
 
@@ -1011,11 +1140,13 @@ class DefaultKinetyRepository(
         if (isRemoteMode()) {
             val token = getActiveBearerToken()
             if (!token.isNullOrBlank()) {
-                val remote = KinetyApiClient.listProjectIssues(baseUrl, token, projectId).getOrNull()
-                if (remote != null) {
-                    dbHelper.replaceIssuesForProject(projectId, remote)
-                    projectLastFetchedMs[projectId] = System.currentTimeMillis()
+                val syncGen = workspaceGeneration.get()
+                val fetched = fetchProjectIssuesInternal(baseUrl, token, projectId, syncGen)
+                if (fetched && workspaceGeneration.get() == syncGen) {
                     refreshProjects()
+                    if (currentProjectFilter == null || currentProjectFilter == projectId) {
+                        _issuesFlow.value = dbHelper.getIssues(currentStatusFilter, currentProjectFilter, currentSearchQuery)
+                    }
                     return@withContext dbHelper.getIssues(null, projectId, null)
                 }
             }

@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -195,14 +196,16 @@ class MainViewModel(
 
     init {
         viewModelScope.launch {
-            repository.isLoggedInFlow.collect { loggedIn ->
-                if (loggedIn) {
-                    repository.refreshAll()
-                    repository.startRealtimeSync()
-                } else {
-                    repository.stopRealtimeSync()
+            repository.isLoggedInFlow
+                .distinctUntilChanged()
+                .collect { loggedIn ->
+                    if (loggedIn) {
+                        repository.refreshAll()
+                        repository.startRealtimeSync()
+                    } else {
+                        repository.stopRealtimeSync()
+                    }
                 }
-            }
         }
         viewModelScope.launch {
             repository.sessionExpiredFlow.collect {

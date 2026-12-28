@@ -12,6 +12,7 @@ import com.apps.kinety_mobile.BuildConfig
 import com.apps.kinety_mobile.data.model.AuthMode
 import com.apps.kinety_mobile.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "kinety_session")
@@ -48,9 +49,9 @@ class UserSessionManager(private val context: Context) {
     val isClerkConfigured: Boolean
         get() = backendUrl.isNotBlank() && clerkPublishableKey.isNotBlank()
 
-    val isLoggedInFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[KEY_IS_LOGGED_IN] ?: false
-    }
+    val isLoggedInFlow: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[KEY_IS_LOGGED_IN] ?: false }
+        .distinctUntilChanged()
 
     val rememberMeFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[KEY_REMEMBER_ME] ?: true
