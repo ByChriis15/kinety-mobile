@@ -17,8 +17,8 @@ kotlin {
         target.binaries.framework {
             baseName = "Shared"
             isStatic = true
-            // SQLite incluido en la app (BundledSQLiteDriver) y red de Apple (NWPathMonitor).
-            linkerOpts("-framework", "Network")
+            // SQLite incluido en la app (BundledSQLiteDriver), red de Apple (NWPathMonitor) y notificaciones locales.
+            linkerOpts("-framework", "Network", "-framework", "UserNotifications")
             // Nombres de funciones en las trazas de error de las versiones de prueba.
             freeCompilerArgs += "-Xadd-light-debug=enable"
             // Si dos librerías quedan con versiones incompatibles, falla el build en vez de cerrarse la app.

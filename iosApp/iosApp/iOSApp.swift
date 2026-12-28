@@ -1,10 +1,19 @@
 import SwiftUI
 import UIKit
+import WidgetKit
 import Shared
 
 @main
 struct iOSApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
+    init() {
+        // Registra el motor WebRTC nativo (Metal + SwiftPM WebRTC) y la recarga del WidgetKit.
+        IosRtcRegistry.shared.factory = SwiftWebRtcEngineFactory()
+        IosWidgetSync.shared.onReloadTimelines = {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
 
     var body: some Scene {
         WindowGroup {

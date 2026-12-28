@@ -1,10 +1,15 @@
 package com.apps.kinety_mobile.platform.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import com.apps.kinety_mobile.OAuthCallbackBus
+import com.apps.kinety_mobile.platform.IosNotificationBridge
 import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
@@ -24,7 +29,16 @@ import platform.UIKit.popoverPresentationController
 import platform.UIKit.UIApplication
 import platform.UIKit.UIUserInterfaceStyle
 import platform.UIKit.UIWindow
+import platform.UserNotifications.UNAuthorizationOptionAlert
+import platform.UserNotifications.UNAuthorizationOptionBadge
+import platform.UserNotifications.UNAuthorizationOptionSound
+import platform.UserNotifications.UNAuthorizationStatusAuthorized
+import platform.UserNotifications.UNAuthorizationStatusEphemeral
+import platform.UserNotifications.UNAuthorizationStatusProvisional
+import platform.UserNotifications.UNUserNotificationCenter
 import platform.darwin.NSObject
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 
 @Composable
 actual fun SystemBarsEffect(isDark: Boolean) {
@@ -128,8 +142,38 @@ actual fun rememberShareLauncher(): (title: String, url: String) -> Unit = remem
     }
 }
 
-actual val supportsDeviceNotifications: Boolean = false
+actual val supportsDeviceNotifications: Boolean = true
 
 @Composable
-actual fun rememberNotificationPermissionState(onResult: (Boolean) -> Unit): Pair<Boolean, () -> Unit> =
-    remember { false to {} }
+actual fun rememberNotificationPermissionState(onResult: (Boolean) -> Unit): Pair<Boolean, () -> Unit> {
+    var granted by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        UNUserNotificationCenter.currentNotificationCenter()
+            .getNotificationSettingsWithCompletionHandler { settings ->
+                val status = settings?.authorizationStatus
+                val isAllowed = status == UNAuthorizationStatusAuthorized ||
+                    status == UNAuthorizationStatusProvisional ||
+                    status == UNAuthorizationStatusEphemeral
+                dispatch_async(dispatch_get_main_queue()) {
+                    granted = isAllowed
+                    IosNotificationBridge.setAuthorized(isAllowed)
+                }
+            }
+    }
+
+    val request = remember(onResult) {
+        {
+            val options = UNAuthorizationOptionAlert or UNAuthorizationOptionSound or UNAuthorizationOptionBadge
+            UNUserNotificationCenter.currentNotificationCenter()
+                .requestAuthorizationWithOptions(options) { allowed, _ ->
+                    dispatch_async(dispatch_get_main_queue()) {
+                        granted = allowed
+                        IosNotificationBridge.setAuthorized(allowed)
+                        onResult(allowed)
+                    }
+                }
+        }
+    }
+    return granted to request
+}

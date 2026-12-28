@@ -37,6 +37,8 @@ workflows:
       branch_patterns:
         - pattern: feat/ios-kmp
           include: true
+        - pattern: feat/unify-kmp-main
+          include: true
       cancel_previous_builds: true
     scripts:
       - name: Comprobar variables de Kinety
@@ -66,9 +68,12 @@ workflows:
           ./gradlew --version
       - name: Llavero para la firma
         script: keychain initialize
-      - name: Certificado y perfil desde Apple
+      - name: Certificado y perfiles desde Apple (App + WidgetKit)
         script: |
           app-store-connect fetch-signing-files "$BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --create
+          app-store-connect fetch-signing-files "${BUNDLE_ID}.MyIssuesWidget" \
             --type IOS_APP_STORE \
             --create
       - name: Certificado al llavero

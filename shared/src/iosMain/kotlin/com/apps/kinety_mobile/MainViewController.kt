@@ -3,7 +3,10 @@ package com.apps.kinety_mobile
 import androidx.compose.ui.window.ComposeUIViewController
 import com.apps.kinety_mobile.di.KinetyGraph
 import com.apps.kinety_mobile.platform.AppConfig
+import com.apps.kinety_mobile.platform.IosNotificationBridge
 import com.apps.kinety_mobile.platform.IosPlatformServices
+import com.apps.kinety_mobile.platform.IosWidgetSync
+import com.apps.kinety_mobile.platform.SyncHooks
 import platform.UIKit.UIViewController
 
 /**
@@ -15,7 +18,11 @@ fun MainViewController(apiUrl: String, clerkPublishableKey: String, appVersion: 
     AppConfig.init(apiUrl = apiUrl, clerkPublishableKey = clerkPublishableKey)
     AppConfig.appVersion = appVersion.trim()
     CrashReport.install()
+    IosNotificationBridge.installDelegate()
     KinetyGraph.init(IosPlatformServices())
+    SyncHooks.onSynced = {
+        IosWidgetSync.syncNow()
+    }
     return ComposeUIViewController {
         KinetyApp()
         CrashReportDialog()

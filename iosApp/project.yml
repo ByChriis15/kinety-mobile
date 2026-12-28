@@ -7,9 +7,13 @@ options:
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
+packages:
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    from: 125.0.0
 settings:
   base:
-    MARKETING_VERSION: "1.3.0"
+    MARKETING_VERSION: "1.4.1"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   iosApp:
@@ -17,11 +21,16 @@ targets:
     platform: iOS
     sources:
       - path: iosApp
+    dependencies:
+      - package: WebRTC
+      - target: MyIssuesWidget
+        embed: true
     settings:
       base:
         PRODUCT_NAME: Kinety
         PRODUCT_BUNDLE_IDENTIFIER: com.seally.kinety
         INFOPLIST_FILE: iosApp/Info.plist
+        CODE_SIGN_ENTITLEMENTS: iosApp/iosApp.entitlements
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
@@ -31,10 +40,30 @@ targets:
         # Pruebas internas: conserva los nombres de funciones en las trazas de error.
         STRIP_INSTALLED_PRODUCT: NO
         FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
-        OTHER_LDFLAGS: "$(inherited) -framework Shared -framework Network -framework AuthenticationServices"
+        OTHER_LDFLAGS: "$(inherited) -framework Shared -framework Network -framework AuthenticationServices -framework UserNotifications -framework WidgetKit"
     preBuildScripts:
       - name: Compilar código compartido (Kotlin)
         basedOnDependencyAnalysis: false
         script: |
           cd "$SRCROOT/.."
           ./gradlew :shared:embedAndSignAppleFrameworkForXcode
+
+  MyIssuesWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: MyIssuesWidget
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_NAME: MyIssuesWidget
+        PRODUCT_BUNDLE_IDENTIFIER: com.seally.kinety.MyIssuesWidget
+        INFOPLIST_FILE: MyIssuesWidget/Info.plist
+        CODE_SIGN_ENTITLEMENTS: MyIssuesWidget/MyIssuesWidget.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ENABLE_BITCODE: NO

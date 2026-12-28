@@ -68,4 +68,6 @@ class IosPlatformServices : PlatformServices {
     override val dataStorePath: String get() = "$supportDir/kinety_session.preferences_pb"
 
     override val connectivityMonitor: ConnectivityMonitor by lazy { IosConnectivityMonitor() }
+
+    override val notificationBridge: PlatformNotificationBridge by lazy { IosNotificationBridge() }
 }
