@@ -35,3 +35,12 @@ expect fun rememberReduceMotion(): Boolean
  */
 @Composable
 expect fun rememberShareLauncher(): (title: String, url: String) -> Unit
+
+/** true en plataformas donde ya están conectadas las alertas locales del dispositivo (Android). */
+expect val supportsDeviceNotifications: Boolean
+
+/**
+ * Devuelve `(tienePermiso, solicitarPermiso)` para alertas del sistema (POST_NOTIFICATIONS en Android 13+).
+ */
+@Composable
+expect fun rememberNotificationPermissionState(onResult: (Boolean) -> Unit = {}): Pair<Boolean, () -> Unit>

@@ -127,3 +127,9 @@ actual fun rememberShareLauncher(): (title: String, url: String) -> Unit = remem
         }
     }
 }
+
+actual val supportsDeviceNotifications: Boolean = false
+
+@Composable
+actual fun rememberNotificationPermissionState(onResult: (Boolean) -> Unit): Pair<Boolean, () -> Unit> =
+    remember { false to {} }

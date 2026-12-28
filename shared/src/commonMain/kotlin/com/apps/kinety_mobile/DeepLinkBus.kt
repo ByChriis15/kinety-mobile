@@ -7,16 +7,16 @@ import kotlinx.coroutines.flow.receiveAsFlow
 
 /** Destino al que lleva un enlace profundo (`kinety://app/...` o un enlace web de Kinety). */
 sealed interface DeepLink {
-    data class Issue(val id: String) : DeepLink
+    data class Issue(val id: String, val notificationId: String? = null) : DeepLink
 
     /** [idOrKey] es el id del proyecto, o su clave (`KIN`) cuando viene de una URL web. */
     data class Project(val idOrKey: String, val workspaceSlug: String? = null) : DeepLink
-    data class Ticket(val id: String) : DeepLink
+    data class Ticket(val id: String, val notificationId: String? = null) : DeepLink
 
     /** Abre la pantalla de crear issue; con [projectId] ya viene el proyecto elegido. */
     data class NewIssue(val projectId: String? = null) : DeepLink
     data object Carion : DeepLink
-    data object Inbox : DeepLink
+    data class Inbox(val notificationId: String? = null) : DeepLink
 }
 
 /**
@@ -62,7 +62,13 @@ object DeepLinkBus {
             .map { it.decodeURLPart() }
 
         return when (scheme) {
-            SCHEME -> if (host == HOST) parseApp(segments, query) else null
+            SCHEME -> when (host) {
+                HOST -> parseApp(segments, query)
+                "issue" -> segments.firstOrNull()?.let { DeepLink.Issue(it, query["notificationId"]) }
+                "ticket" -> segments.firstOrNull()?.let { DeepLink.Ticket(it, query["notificationId"]) }
+                "inbox" -> DeepLink.Inbox(query["notificationId"])
+                else -> null
+            }
             "https", "http" -> if (host in WEB_HOSTS) parseWeb(segments, query) else null
             else -> null
         }
@@ -71,13 +77,14 @@ object DeepLinkBus {
     private fun parseApp(segments: List<String>, query: Map<String, String>): DeepLink? {
         val first = segments.firstOrNull()?.lowercase() ?: return null
         val id = segments.getOrNull(1)
+        val notifId = query["notificationId"]?.takeIf { it.isNotBlank() }
         return when (first) {
-            "issue" -> id?.let { DeepLink.Issue(it) }
+            "issue" -> id?.let { DeepLink.Issue(it, notifId) }
             "project" -> id?.let { DeepLink.Project(it) }
-            "ticket" -> id?.let { DeepLink.Ticket(it) }
+            "ticket" -> id?.let { DeepLink.Ticket(it, notifId) }
             "new-issue" -> DeepLink.NewIssue(query["project"]?.takeIf { it.isNotBlank() })
             "carion" -> DeepLink.Carion
-            "inbox" -> DeepLink.Inbox
+            "inbox" -> DeepLink.Inbox(notifId)
             else -> null
         }
     }
@@ -93,7 +100,7 @@ object DeepLinkBus {
         return when (segments[1].lowercase()) {
             "project", "projects" -> segments.getOrNull(2)?.let { DeepLink.Project(it, slug) }
             "issues", "workspace" -> query["issue"]?.takeIf { it.isNotBlank() }?.let { DeepLink.Issue(it) }
-            "inbox", "notifications" -> DeepLink.Inbox
+            "inbox", "notifications" -> DeepLink.Inbox()
             "carion" -> DeepLink.Carion
             else -> null
         }

@@ -29,12 +29,14 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -60,6 +62,8 @@ import com.apps.kinety_mobile.data.model.AuthMode
 import com.apps.kinety_mobile.di.KinetyViewModelFactory
 import com.apps.kinety_mobile.platform.PRIVACY_URL
 import com.apps.kinety_mobile.platform.TERMS_URL
+import com.apps.kinety_mobile.platform.ui.rememberNotificationPermissionState
+import com.apps.kinety_mobile.platform.ui.supportsDeviceNotifications
 import com.apps.kinety_mobile.ui.components.ConfirmDeleteDialog
 import com.apps.kinety_mobile.ui.components.FloatingBarScreenInsets
 import com.apps.kinety_mobile.ui.components.KinetyBackdrop
@@ -97,6 +101,8 @@ fun SettingsRoute(
         snackbarHostState = snackbarHostState,
         onSelectTheme = viewModel::setThemeMode,
         onSetHaptics = viewModel::setHapticsEnabled,
+        onToggleNotifications = viewModel::setNotificationsEnabled,
+        onSendTestNotification = viewModel::sendTestNotification,
         onSyncCloud = viewModel::syncWithCloud,
         onResetSeedData = viewModel::resetSeedData,
         onConfirmLogout = viewModel::logout
@@ -109,6 +115,8 @@ fun SettingsScreen(
     snackbarHostState: SnackbarHostState,
     onSelectTheme: (AppThemeMode) -> Unit,
     onSetHaptics: (Boolean) -> Unit,
+    onToggleNotifications: (Boolean) -> Unit,
+    onSendTestNotification: () -> Unit,
     onSyncCloud: () -> Unit,
     onResetSeedData: () -> Unit,
     onConfirmLogout: () -> Unit
@@ -261,6 +269,87 @@ fun SettingsScreen(
                         }
                         Spacer(Modifier.width(KinetySpacing.md))
                         Switch(checked = uiState.hapticsEnabled, onCheckedChange = null)
+                    }
+                }
+
+                // Notificaciones nativas del dispositivo (Android)
+                if (supportsDeviceNotifications) {
+                    val (hasSystemPermission, requestNotificationPermission) =
+                        rememberNotificationPermissionState { granted ->
+                            if (granted) onToggleNotifications(true)
+                        }
+                    Column {
+                        SectionLabel("NOTIFICACIONES")
+                        Spacer(Modifier.height(KinetySpacing.sm))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(KinetyRadius.card)
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .border(1.dp, MaterialTheme.colorScheme.outline, KinetyRadius.card)
+                                .padding(KinetySpacing.lg),
+                            verticalArrangement = Arrangement.spacedBy(KinetySpacing.md)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = KinetySpacing.md)) {
+                                    Text(
+                                        text = "Alertas del dispositivo",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
+                                    Text(
+                                        text = if (!hasSystemPermission) {
+                                            "Permiso del sistema pendiente. Actívalo para recibir alertas de issues e invitaciones."
+                                        } else {
+                                            "Recibe alertas en tiempo real y en segundo plano con acceso directo a la issue."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = uiState.notificationsEnabled && hasSystemPermission,
+                                    onCheckedChange = { checked ->
+                                        haptics.toggle(checked)
+                                        if (checked && !hasSystemPermission) {
+                                            requestNotificationPermission()
+                                        } else {
+                                            onToggleNotifications(checked)
+                                        }
+                                    }
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.tap()
+                                    if (!hasSystemPermission) {
+                                        requestNotificationPermission()
+                                    } else {
+                                        onSendTestNotification()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = KinetySpacing.touchTarget),
+                                shape = KinetyRadius.small
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.NotificationsActive,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(KinetySpacing.sm))
+                                Text(
+                                    text = if (!hasSystemPermission) "Permitir notificaciones" else "Enviar notificación de prueba",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
                     }
                 }
 

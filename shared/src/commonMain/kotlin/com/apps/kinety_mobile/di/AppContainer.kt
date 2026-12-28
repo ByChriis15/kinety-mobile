@@ -9,6 +9,8 @@ import com.apps.kinety_mobile.data.local.UserSessionManager
 import com.apps.kinety_mobile.data.repository.DefaultKinetyRepository
 import com.apps.kinety_mobile.data.repository.KinetyRepository
 import com.apps.kinety_mobile.platform.ConnectivityMonitor
+import com.apps.kinety_mobile.platform.NoOpNotificationBridge
+import com.apps.kinety_mobile.platform.PlatformNotificationBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import okio.Path.Companion.toPath
@@ -21,6 +23,8 @@ interface PlatformServices {
     /** Ruta del archivo de preferencias `kinety_session.preferences_pb`. */
     val dataStorePath: String
     val connectivityMonitor: ConnectivityMonitor
+    val notificationBridge: PlatformNotificationBridge
+        get() = NoOpNotificationBridge
 }
 
 /**
@@ -50,6 +54,7 @@ class DefaultAppContainer(private val platform: PlatformServices) : AppContainer
             dbHelper = databaseHelper,
             sessionManager = sessionManager,
             connectivityMonitor = platform.connectivityMonitor,
+            notificationBridge = platform.notificationBridge,
             ioDispatcher = Dispatchers.IO
         )
     }

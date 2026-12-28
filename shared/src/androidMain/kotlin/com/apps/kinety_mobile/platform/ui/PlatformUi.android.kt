@@ -1,18 +1,26 @@
 package com.apps.kinety_mobile.platform.ui
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.apps.kinety_mobile.platform.nowMillis
 
@@ -100,4 +108,44 @@ actual fun rememberShareLauncher(): (title: String, url: String) -> Unit {
             context.startActivity(chooser)
         }
     }
+}
+
+actual val supportsDeviceNotifications: Boolean = true
+
+@Composable
+actual fun rememberNotificationPermissionState(onResult: (Boolean) -> Unit): Pair<Boolean, () -> Unit> {
+    val context = LocalContext.current
+    fun checkPermission(): Boolean {
+        val systemEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        if (!systemEnabled) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+        return true
+    }
+
+    var granted by remember(context) { mutableStateOf(checkPermission()) }
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        val resolved = isGranted || checkPermission()
+        granted = resolved
+        onResult(resolved)
+    }
+
+    val request = remember(launcher) {
+        {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                val resolved = checkPermission()
+                granted = resolved
+                onResult(resolved)
+            }
+        }
+    }
+    return granted to request
 }

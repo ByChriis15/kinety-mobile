@@ -15,8 +15,10 @@ class DeepLinkBusTest {
         assertEquals(DeepLink.NewIssue(), parse("kinety://app/new-issue"))
         assertEquals(DeepLink.NewIssue("p7"), parse("kinety://app/new-issue?project=p7"))
         assertEquals(DeepLink.Carion, parse("kinety://app/carion"))
-        assertEquals(DeepLink.Inbox, parse("kinety://app/inbox/"))
-        assertEquals(DeepLink.Inbox, parse("KINETY://app/inbox"))
+        assertEquals(DeepLink.Inbox(), parse("kinety://app/inbox/"))
+        assertEquals(DeepLink.Inbox(), parse("KINETY://app/inbox"))
+        assertEquals(DeepLink.Issue("abc-123", "n-1"), parse("kinety://app/issue/abc-123?notificationId=n-1"))
+        assertEquals(DeepLink.Inbox("n-2"), parse("kinety://app/inbox?notificationId=n-2"))
     }
 
     @Test
@@ -37,7 +39,7 @@ class DeepLinkBusTest {
         assertEquals(DeepLink.Project("KIN", "acme"), parse("https://kinety.app/acme/project/KIN"))
         assertEquals(DeepLink.Project("KIN", "acme"), parse("https://www.kinety.app/acme/projects/KIN?x=1"))
         assertEquals(DeepLink.Issue("i-1"), parse("https://kinety.app/acme/issues?issue=i-1"))
-        assertEquals(DeepLink.Inbox, parse("https://kinety.app/acme/inbox"))
+        assertEquals(DeepLink.Inbox(), parse("https://kinety.app/acme/inbox"))
         assertEquals(DeepLink.Carion, parse("https://kinety.app/acme/carion"))
     }
 

@@ -103,7 +103,7 @@ android {
                 signingConfig = releaseSigning
             }
             optimization {
-                enable = false
+                enable = true
             }
         }
     }
@@ -129,6 +129,7 @@ dependencies {
     // Widget de pantalla de inicio «Mis issues»
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.kotlinx.coroutines.android)
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     
     // Kinety Mobile: código compartido con iOS (Kotlin Multiplatform)
     implementation(project(":shared"))

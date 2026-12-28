@@ -7,6 +7,7 @@ import com.apps.kinety_mobile.data.model.AgentChat
 import com.apps.kinety_mobile.data.model.AgentUIContext
 import com.apps.kinety_mobile.data.model.IssueStatus
 import com.apps.kinety_mobile.data.model.Workspace
+import com.apps.kinety_mobile.data.model.WorkspaceInvitation
 import com.apps.kinety_mobile.data.repository.KinetyRepository
 import com.apps.kinety_mobile.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -26,6 +28,8 @@ data class MainUiState(
     val isLoggedIn: Boolean = false,
     val workspaces: List<Workspace> = emptyList(),
     val activeWorkspace: Workspace? = null,
+    val pendingInvitations: List<WorkspaceInvitation> = emptyList(),
+    val initialWorkspaceSyncDone: Boolean = false,
     val unreadCount: Int = 0,
     val myActiveIssuesCount: Int = 0,
     val agentBusy: Boolean = false,
@@ -36,6 +40,10 @@ data class MainUiState(
     val hasPendingAgentAction: Boolean = false,
     val isSectionsOpen: Boolean = false,
     val isCarionOpen: Boolean = false,
+    val isCreateWorkspaceOpen: Boolean = false,
+    val isCreatingWorkspace: Boolean = false,
+    val createWorkspaceError: String? = null,
+    val processingInvitationId: String? = null,
     val carionPromptInput: String = "",
     val carionAttachedImages: List<String> = emptyList(),
     val carionErrorMessage: String? = null
@@ -43,14 +51,26 @@ data class MainUiState(
 
 sealed interface MainUiEvent {
     data object NavigateToAuth : MainUiEvent
+    data class ShowMessage(val message: String) : MainUiEvent
 }
 
 private data class MainChromeState(
     val isSectionsOpen: Boolean = false,
     val isCarionOpen: Boolean = false,
+    val isCreateWorkspaceOpen: Boolean = false,
+    val isCreatingWorkspace: Boolean = false,
+    val createWorkspaceError: String? = null,
+    val processingInvitationId: String? = null,
     val carionPromptInput: String = "",
     val carionAttachedImages: List<String> = emptyList(),
     val carionErrorMessage: String? = null
+)
+
+private data class MainWorkspaceSnapshot(
+    val workspaces: List<Workspace>,
+    val activeWorkspace: Workspace?,
+    val pendingInvitations: List<WorkspaceInvitation>,
+    val initialWorkspaceSyncDone: Boolean
 )
 
 private data class MainSessionSnapshot(
@@ -58,6 +78,8 @@ private data class MainSessionSnapshot(
     val isLoggedIn: Boolean,
     val workspaces: List<Workspace>,
     val activeWorkspace: Workspace?,
+    val pendingInvitations: List<WorkspaceInvitation>,
+    val initialWorkspaceSyncDone: Boolean,
     val unreadCount: Int
 )
 
@@ -80,18 +102,33 @@ class MainViewModel(
     private val _events = MutableSharedFlow<MainUiEvent>()
     val events: SharedFlow<MainUiEvent> = _events.asSharedFlow()
 
+    private val workspaceSnapshot = combine(
+        repository.workspacesFlow,
+        repository.activeWorkspaceFlow,
+        repository.pendingInvitationsFlow,
+        repository.initialWorkspaceSyncDoneFlow
+    ) { workspaces, activeWorkspace, pendingInvitations, initialSyncDone ->
+        MainWorkspaceSnapshot(
+            workspaces = workspaces,
+            activeWorkspace = activeWorkspace,
+            pendingInvitations = pendingInvitations,
+            initialWorkspaceSyncDone = initialSyncDone
+        )
+    }
+
     private val sessionSnapshot = combine(
         repository.themeModeFlow,
         repository.isLoggedInFlow,
-        repository.workspacesFlow,
-        repository.activeWorkspaceFlow,
+        workspaceSnapshot,
         repository.unreadCountFlow
-    ) { themeMode, isLoggedIn, workspaces, activeWorkspace, unreadCount ->
+    ) { themeMode, isLoggedIn, ws, unreadCount ->
         MainSessionSnapshot(
             themeMode = themeMode,
             isLoggedIn = isLoggedIn,
-            workspaces = workspaces,
-            activeWorkspace = activeWorkspace,
+            workspaces = ws.workspaces,
+            activeWorkspace = ws.activeWorkspace,
+            pendingInvitations = ws.pendingInvitations,
+            initialWorkspaceSyncDone = ws.initialWorkspaceSyncDone,
             unreadCount = unreadCount
         )
     }
@@ -134,6 +171,8 @@ class MainViewModel(
             isLoggedIn = session.isLoggedIn,
             workspaces = session.workspaces,
             activeWorkspace = session.activeWorkspace,
+            pendingInvitations = session.pendingInvitations,
+            initialWorkspaceSyncDone = session.initialWorkspaceSyncDone,
             unreadCount = session.unreadCount,
             myActiveIssuesCount = activity.myActiveIssuesCount,
             agentBusy = activity.agentBusy,
@@ -144,6 +183,10 @@ class MainViewModel(
             hasPendingAgentAction = activity.aiActions.any { it.status == "preview" },
             isSectionsOpen = chrome.isSectionsOpen,
             isCarionOpen = chrome.isCarionOpen,
+            isCreateWorkspaceOpen = chrome.isCreateWorkspaceOpen,
+            isCreatingWorkspace = chrome.isCreatingWorkspace,
+            createWorkspaceError = chrome.createWorkspaceError,
+            processingInvitationId = chrome.processingInvitationId,
             carionPromptInput = chrome.carionPromptInput,
             carionAttachedImages = chrome.carionAttachedImages,
             carionErrorMessage = chrome.carionErrorMessage
@@ -156,14 +199,16 @@ class MainViewModel(
 
     init {
         viewModelScope.launch {
-            repository.isLoggedInFlow.collect { loggedIn ->
-                if (loggedIn) {
-                    repository.refreshAll()
-                    repository.startRealtimeSync()
-                } else {
-                    repository.stopRealtimeSync()
+            repository.isLoggedInFlow
+                .distinctUntilChanged()
+                .collect { loggedIn ->
+                    if (loggedIn) {
+                        repository.refreshAll()
+                        repository.startRealtimeSync()
+                    } else {
+                        repository.stopRealtimeSync()
+                    }
                 }
-            }
         }
         viewModelScope.launch {
             repository.sessionExpiredFlow.collect {
@@ -221,6 +266,90 @@ class MainViewModel(
     fun switchWorkspace(workspaceId: String) {
         viewModelScope.launch {
             repository.switchWorkspace(workspaceId)
+        }
+    }
+
+    fun markNotificationRead(notificationId: String) {
+        viewModelScope.launch {
+            repository.markNotificationRead(notificationId)
+        }
+    }
+
+    fun openCreateWorkspace() {
+        chromeState.update {
+            it.copy(
+                isSectionsOpen = false,
+                isCreateWorkspaceOpen = true,
+                createWorkspaceError = null
+            )
+        }
+    }
+
+    fun closeCreateWorkspace() {
+        chromeState.update {
+            it.copy(
+                isCreateWorkspaceOpen = false,
+                createWorkspaceError = null
+            )
+        }
+    }
+
+    fun createWorkspace(name: String, slug: String?) {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) {
+            chromeState.update { it.copy(createWorkspaceError = "Ingresa un nombre para el workspace") }
+            return
+        }
+        viewModelScope.launch {
+            chromeState.update { it.copy(isCreatingWorkspace = true, createWorkspaceError = null) }
+            val result = repository.createWorkspace(cleanName, slug?.trim()?.takeIf { it.isNotBlank() })
+            result.onSuccess { ws ->
+                chromeState.update {
+                    it.copy(
+                        isCreatingWorkspace = false,
+                        isCreateWorkspaceOpen = false,
+                        createWorkspaceError = null
+                    )
+                }
+                _events.emit(MainUiEvent.ShowMessage("Workspace \"${ws.name}\" creado"))
+            }.onFailure { err ->
+                chromeState.update {
+                    it.copy(
+                        isCreatingWorkspace = false,
+                        createWorkspaceError = err.message ?: "No se pudo crear el workspace"
+                    )
+                }
+            }
+        }
+    }
+
+    fun acceptInvitation(invitationId: String) {
+        if (chromeState.value.processingInvitationId != null) return
+        val inv = uiState.value.pendingInvitations.firstOrNull { it.id == invitationId }
+        viewModelScope.launch {
+            chromeState.update { it.copy(processingInvitationId = invitationId) }
+            val result = repository.acceptInvitation(invitationId)
+            chromeState.update { it.copy(processingInvitationId = null) }
+            result.onSuccess {
+                val wsLabel = inv?.workspaceName?.takeIf { it.isNotBlank() } ?: "el workspace"
+                _events.emit(MainUiEvent.ShowMessage("Te uniste a $wsLabel"))
+            }.onFailure { err ->
+                _events.emit(MainUiEvent.ShowMessage(err.message ?: "No se pudo aceptar la invitación"))
+            }
+        }
+    }
+
+    fun rejectInvitation(invitationId: String) {
+        if (chromeState.value.processingInvitationId != null) return
+        viewModelScope.launch {
+            chromeState.update { it.copy(processingInvitationId = invitationId) }
+            val result = repository.rejectInvitation(invitationId)
+            chromeState.update { it.copy(processingInvitationId = null) }
+            result.onSuccess {
+                _events.emit(MainUiEvent.ShowMessage("Invitación rechazada"))
+            }.onFailure { err ->
+                _events.emit(MainUiEvent.ShowMessage(err.message ?: "No se pudo rechazar la invitación"))
+            }
         }
     }
 

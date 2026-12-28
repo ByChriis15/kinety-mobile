@@ -22,7 +22,10 @@ actual fun logWarn(tag: String, message: String) {
  * (`databases/kinety_mobile.db` y `files/datastore/kinety_session.preferences_pb`),
  * así nadie pierde su sesión ni su caché al actualizar.
  */
-class AndroidPlatformServices(context: Context) : PlatformServices {
+class AndroidPlatformServices(
+    context: Context,
+    override val notificationBridge: PlatformNotificationBridge = NoOpNotificationBridge
+) : PlatformServices {
     private val appContext = context.applicationContext
 
     override val databaseDriver: SQLiteDriver = AndroidSQLiteDriver()

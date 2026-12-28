@@ -438,7 +438,11 @@ class KinetyDatabaseHelper(driver: SQLiteDriver, path: String) : SQLiteOpenHelpe
         val db = writableDatabase
         db.beginTransaction()
         try {
-            db.delete(TABLE_ISSUES, "project_id = ?", arrayOf(projectId))
+            db.delete(
+                TABLE_ISSUES,
+                "project_id = ? AND id NOT IN (SELECT entity_id FROM $TABLE_PENDING_OPS WHERE op_type = 'CREATE_ISSUE')",
+                arrayOf(projectId)
+            )
             issues.forEach { iss ->
                 db.insertWithOnConflict(TABLE_ISSUES, null, issueToContentValues(iss), SQLiteDatabase.CONFLICT_REPLACE)
             }

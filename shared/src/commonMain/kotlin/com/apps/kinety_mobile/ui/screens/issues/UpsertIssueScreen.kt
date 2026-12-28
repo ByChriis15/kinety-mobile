@@ -101,6 +101,11 @@ import com.apps.kinety_mobile.data.model.Project
 import com.apps.kinety_mobile.data.model.ProjectModule
 import com.apps.kinety_mobile.data.model.User
 import com.apps.kinety_mobile.di.KinetyViewModelFactory
+import com.apps.kinety_mobile.ui.components.MentionSuggestionsStrip
+import com.apps.kinety_mobile.ui.components.appendMentionTrigger
+import com.apps.kinety_mobile.ui.components.detectActiveMentionQuery
+import com.apps.kinety_mobile.ui.components.insertMentionAtEnd
+import com.apps.kinety_mobile.ui.components.memberMentionHandle
 import com.apps.kinety_mobile.ui.components.parseHexColorOrDefault
 
 @Composable
@@ -400,17 +405,42 @@ fun UpsertIssueScreen(
                     shape = RoundedCornerShape(12.dp)
                 )
 
-                // Description Input
+                // Description Input with @mentions support
+                val descMentionQuery = detectActiveMentionQuery(uiState.description)
+                MentionSuggestionsStrip(
+                    members = uiState.projectMembers,
+                    query = descMentionQuery,
+                    onSelect = { user ->
+                        onDescriptionChange(
+                            insertMentionAtEnd(uiState.description, memberMentionHandle(user))
+                        )
+                    }
+                )
                 OutlinedTextField(
                     value = uiState.description,
                     onValueChange = onDescriptionChange,
                     label = { Text("Descripción") },
-                    placeholder = { Text("Qué pasa, qué esperabas y cómo reproducirlo") },
+                    placeholder = { Text("Qué pasa, qué esperabas y cómo reproducirlo… usa @ para mencionar") },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     minLines = 4,
                     maxLines = 8,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    trailingIcon = if (uiState.projectMembers.isNotEmpty()) {
+                        {
+                            TextButton(
+                                onClick = {
+                                    onDescriptionChange(appendMentionTrigger(uiState.description))
+                                }
+                            ) {
+                                Text(
+                                    text = "@",
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    } else null
                 )
 
                 // Priority Selection Chips

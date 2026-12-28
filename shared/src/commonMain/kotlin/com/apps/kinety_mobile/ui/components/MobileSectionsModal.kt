@@ -80,6 +80,7 @@ fun MobileSectionsModal(
     myIssuesCount: Int,
     onDismiss: () -> Unit,
     onSwitchWorkspace: (String) -> Unit,
+    onCreateWorkspace: () -> Unit,
     onNavigate: (String) -> Unit,
     onNewIssue: () -> Unit,
     onOpenCarion: () -> Unit,
@@ -229,6 +230,11 @@ fun MobileSectionsModal(
                                     onSwitchWorkspace(workspaces[next].id)
                                 }
                             }
+                        }
+
+                        SmallIconBtn(Icons.Outlined.Add, "Crear workspace") {
+                            onDismiss()
+                            onCreateWorkspace()
                         }
 
                         SmallIconBtn(Icons.Outlined.Tune, "Ajustes") {
