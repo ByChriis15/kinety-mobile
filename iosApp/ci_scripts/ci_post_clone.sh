@@ -8,7 +8,11 @@ PLIST="$ROOT/iosApp/iosApp/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :KinetyApiUrl ${KINETY_API_URL%/}" "$PLIST"
 /usr/libexec/PlistBuddy -c "Set :ClerkPublishableKey ${CLERK_PUBLISHABLE_KEY}" "$PLIST"
 
-VERSION_NAME=$(grep '^VERSION_NAME=' "$ROOT/version.properties" | cut -d= -f2 | tr -d '[:space:]')
+if [ -n "${CI_TAG:-}" ]; then
+  VERSION_NAME="${CI_TAG#v}"
+else
+  VERSION_NAME=$(grep '^VERSION_NAME=' "$ROOT/version.properties" | cut -d= -f2 | tr -d '[:space:]')
+fi
 BUILD_NUM="${CI_BUILD_NUMBER:-1}"
 PBXPROJ="$ROOT/iosApp/iosApp.xcodeproj/project.pbxproj"
 sed -i '' "s/MARKETING_VERSION = .*;/MARKETING_VERSION = ${VERSION_NAME};/g" "$PBXPROJ"
