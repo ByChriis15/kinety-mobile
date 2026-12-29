@@ -17,6 +17,7 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: C6PG7GK84P
     CODE_SIGN_STYLE: Automatic
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
 targets:
   iosApp:
     type: application
@@ -47,11 +48,13 @@ targets:
       - name: Compilar código compartido (Kotlin)
         basedOnDependencyAnalysis: false
         script: |
-          if [ -n "${CI_PRIMARY_REPOSITORY_PATH:-}" ]; then
+          if [ -n "${CI_PRIMARY_REPOSITORY_PATH:-}" ] || ! /usr/libexec/java_home >/dev/null 2>&1; then
             if [ -d /opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home ]; then
               export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
-            else
+            elif [ -d /usr/local/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home ]; then
               export JAVA_HOME=/usr/local/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
+            elif [ -d "/Applications/Android Studio.app/Contents/jbr/Contents/Home" ]; then
+              export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
             fi
           fi
           cd "$SRCROOT/.."

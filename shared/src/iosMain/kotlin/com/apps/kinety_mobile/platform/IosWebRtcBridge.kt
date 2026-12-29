@@ -13,7 +13,7 @@ interface IosRtcEngine {
     fun resetPeer()
     fun createVideoView(): UIView
     fun captureCurrentFramePng(onResult: (ByteArray?) -> Unit)
-    fun release()
+    fun dispose()
 }
 
 interface IosRtcEngineFactory {

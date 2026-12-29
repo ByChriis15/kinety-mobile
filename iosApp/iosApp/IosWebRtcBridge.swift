@@ -193,7 +193,7 @@ final class SwiftWebRtcEngine: NSObject, IosRtcEngine, RTCPeerConnectionDelegate
         }
     }
 
-    func release() {
+    func dispose() {
         rtcQueue.async { [weak self] in
             self?.resetPeerOnQueue(nextState: "DISCONNECTED")
         }

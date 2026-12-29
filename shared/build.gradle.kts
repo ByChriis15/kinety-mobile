@@ -1,8 +1,76 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kotlin.multiplatform.library)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.compose)
+}
+
+fun parseDotEnv(content: String?): Map<String, String> {
+    if (content.isNullOrBlank()) return emptyMap()
+    val result = mutableMapOf<String, String>()
+    content.lineSequence().forEach { rawLine ->
+        val line = rawLine.trim()
+        if (line.isEmpty() || line.startsWith("#")) return@forEach
+        val idx = line.indexOf('=')
+        if (idx <= 0) return@forEach
+        val key = line.substring(0, idx).trim()
+        val value = line.substring(idx + 1).trim()
+            .removeSurrounding("\"")
+            .removeSurrounding("'")
+        result[key] = value
+    }
+    return result
+}
+
+val dotEnv = parseDotEnv(
+    providers.fileContents(rootProject.layout.projectDirectory.file(".env")).asText.orNull
+)
+val localProps = Properties().apply {
+    val content = providers.fileContents(rootProject.layout.projectDirectory.file("local.properties")).asText.orNull
+    if (!content.isNullOrBlank()) content.reader().use { load(it) }
+}
+
+fun resolveEnv(key: String): String =
+    (dotEnv[key] ?: localProps.getProperty(key) ?: System.getenv(key) ?: "")
+        .trim()
+        .removeSuffix("/")
+
+abstract class GenerateBuildEnvDefaultsTask : org.gradle.api.DefaultTask() {
+    @get:org.gradle.api.tasks.Input
+    abstract val apiUrl: org.gradle.api.provider.Property<String>
+
+    @get:org.gradle.api.tasks.Input
+    abstract val clerkKey: org.gradle.api.provider.Property<String>
+
+    @get:org.gradle.api.tasks.OutputDirectory
+    abstract val outDir: org.gradle.api.file.DirectoryProperty
+
+    private fun escapeKotlin(value: String): String =
+        value.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$")
+
+    @org.gradle.api.tasks.TaskAction
+    fun generate() {
+        val pkgDir = outDir.get().dir("com/apps/kinety_mobile/platform").asFile
+        pkgDir.mkdirs()
+        pkgDir.resolve("BuildEnvDefaults.kt").writeText(
+            """
+            package com.apps.kinety_mobile.platform
+
+            internal object BuildEnvDefaults {
+                const val KINETY_API_URL: String = "${escapeKotlin(apiUrl.get())}"
+                const val CLERK_PUBLISHABLE_KEY: String = "${escapeKotlin(clerkKey.get())}"
+            }
+            """.trimIndent() + "\n"
+        )
+    }
+}
+
+val generateBuildEnvDefaults by tasks.registering(GenerateBuildEnvDefaultsTask::class) {
+    apiUrl.set(resolveEnv("KINETY_API_URL"))
+    clerkKey.set(resolveEnv("CLERK_PUBLISHABLE_KEY"))
+    outDir.set(layout.buildDirectory.dir("generated/kinetyEnv/commonMain/kotlin"))
 }
 
 kotlin {
@@ -37,6 +105,9 @@ kotlin {
     }
 
     sourceSets {
+        commonMain {
+            kotlin.srcDir(generateBuildEnvDefaults)
+        }
         commonMain.dependencies {
             implementation(compose.runtime)
             implementation(compose.foundation)

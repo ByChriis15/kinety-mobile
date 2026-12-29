@@ -13,8 +13,10 @@ object AppConfig {
     var appVersion: String = ""
 
     fun init(apiUrl: String, clerkPublishableKey: String) {
-        this.apiUrl = apiUrl.trim().removeSuffix("/")
-        this.clerkPublishableKey = clerkPublishableKey.trim()
+        val resolvedApi = apiUrl.trim().ifBlank { BuildEnvDefaults.KINETY_API_URL }
+        val resolvedClerk = clerkPublishableKey.trim().ifBlank { BuildEnvDefaults.CLERK_PUBLISHABLE_KEY }
+        this.apiUrl = resolvedApi.removeSuffix("/")
+        this.clerkPublishableKey = resolvedClerk
     }
 }
 
