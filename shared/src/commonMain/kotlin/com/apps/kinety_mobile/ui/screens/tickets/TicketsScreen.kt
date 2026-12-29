@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,35 +13,33 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,6 +56,7 @@ import com.apps.kinety_mobile.ui.components.KinetyErrorState
 import com.apps.kinety_mobile.ui.components.KinetyIllustration
 import com.apps.kinety_mobile.ui.components.SkeletonList
 import com.apps.kinety_mobile.ui.components.floatingBarBottomPadding
+import com.apps.kinety_mobile.ui.screens.projects.WebCompactSearchField
 import com.apps.kinety_mobile.ui.theme.KinetyRadius
 import com.apps.kinety_mobile.ui.theme.KinetySpacing
 
@@ -86,58 +86,123 @@ fun TicketsScreen(
     onRetry: () -> Unit,
     onOpenTicket: (String) -> Unit
 ) {
+    var inboxMenuExpanded by remember { mutableStateOf(false) }
+
     KinetyBackdrop {
         Scaffold(containerColor = Color.Transparent, contentWindowInsets = FloatingBarScreenInsets) { innerPadding ->
             Column(Modifier.fillMaxSize().padding(innerPadding)) {
-                Column(Modifier.padding(horizontal = KinetySpacing.screen, vertical = KinetySpacing.md)) {
-                    Text("Soporte", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text(
-                        text = buildString {
-                            append(uiState.inbox.label)
-                            if (!uiState.isLoading && uiState.error == null) append(" · ${uiState.total}")
-                            if (uiState.workspaceName.isNotBlank()) append(" · ${uiState.workspaceName}")
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                OutlinedTextField(
-                    value = uiState.search,
-                    onValueChange = onSearchChange,
-                    placeholder = { Text("Buscar por asunto, código o cliente") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (uiState.search.isNotEmpty()) {
-                            IconButton(onClick = onClearSearch, modifier = Modifier.size(KinetySpacing.touchTarget)) {
-                                Icon(Icons.Outlined.Close, contentDescription = "Borrar búsqueda")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { }),
-                    shape = KinetyRadius.card,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = KinetySpacing.screen)
-                )
-
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = KinetySpacing.screen, vertical = KinetySpacing.sm),
-                    horizontalArrangement = Arrangement.spacedBy(KinetySpacing.sm)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = KinetySpacing.screen, vertical = KinetySpacing.md),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items(TicketInbox.entries.toList(), key = { it.name }) { inbox ->
-                        val selected = inbox == uiState.inbox
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onSelectInbox(inbox) },
-                            label = { Text(inbox.label, style = MaterialTheme.typography.labelLarge) },
-                            leadingIcon = if (selected) {
-                                { Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                            } else null,
-                            modifier = Modifier.heightIn(min = KinetySpacing.touchTarget)
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = "Soporte",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = buildString {
+                                if (!uiState.isLoading && uiState.error == null) append("${uiState.total} tickets")
+                                if (uiState.workspaceName.isNotBlank()) {
+                                    if (isNotEmpty()) append(" · ")
+                                    append(uiState.workspaceName)
+                                }
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+
+                    // Select de bandeja / vista
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(KinetyRadius.md))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                                .border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                                    RoundedCornerShape(KinetyRadius.md)
+                                )
+                                .clickable(role = Role.DropdownList) { inboxMenuExpanded = true }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = uiState.inbox.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                            Icon(
+                                imageVector = Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = "Cambiar vista de soporte",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = inboxMenuExpanded,
+                            onDismissRequest = { inboxMenuExpanded = false },
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(KinetyRadius.md)
+                        ) {
+                            TicketInbox.entries.forEach { inbox ->
+                                val selected = inbox == uiState.inbox
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = inbox.label,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            }
+                                        )
+                                    },
+                                    trailingIcon = if (selected) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Check,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        inboxMenuExpanded = false
+                                        onSelectInbox(inbox)
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
+
+                WebCompactSearchField(
+                    value = uiState.search,
+                    onValueChange = onSearchChange,
+                    placeholder = "Buscar por asunto, código o cliente...",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = KinetySpacing.screen)
+                        .padding(bottom = KinetySpacing.sm)
+                )
 
                 when {
                     uiState.isLoading -> SkeletonList(
