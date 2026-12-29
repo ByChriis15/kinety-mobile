@@ -4,9 +4,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.apps.kinety_mobile.data.model.Issue
 import com.apps.kinety_mobile.data.model.IssueStatus
+import com.apps.kinety_mobile.data.model.IssueType
 import com.apps.kinety_mobile.data.model.Project
 import com.apps.kinety_mobile.data.model.Workspace
 import com.apps.kinety_mobile.data.repository.KinetyRepository
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
 import kotlinx.coroutines.flow.MutableSharedFlow
 import com.apps.kinety_mobile.platform.matchesSearch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,8 +30,17 @@ import kotlinx.coroutines.launch
 
 private const val FEED_PAGE_SIZE = 40
 
+enum class FeedDateFilter(val displayName: String) {
+    ALL("Todas"),
+    OVERDUE("Vencidas"),
+    TODAY("Hoy"),
+    THIS_WEEK("Esta semana"),
+    NO_DATE("Sin fecha")
+}
+
 data class FeedUiState(
     val activeWorkspace: Workspace? = null,
+    val workspaces: List<Workspace> = emptyList(),
     val projects: List<Project> = emptyList(),
     val displayedIssues: List<Issue> = emptyList(),
     val groupedIssues: List<Pair<IssueStatus, List<Issue>>> = emptyList(),
@@ -34,6 +50,8 @@ data class FeedUiState(
     val hasMore: Boolean = false,
     val selectedProjectId: String? = null,
     val selectedStatusFilter: String = "all",
+    val selectedDateFilter: FeedDateFilter = FeedDateFilter.ALL,
+    val selectedTypeFilter: IssueType? = null,
     val searchQuery: String = "",
     val isSearchExpanded: Boolean = false,
     val isLoadingIssues: Boolean = false,
@@ -49,6 +67,8 @@ data class FeedUiState(
 private data class FeedFilterState(
     val selectedProjectId: String? = null,
     val selectedStatusFilter: String = "all",
+    val selectedDateFilter: FeedDateFilter = FeedDateFilter.ALL,
+    val selectedTypeFilter: IssueType? = null,
     val searchQuery: String = "",
     val isSearchExpanded: Boolean = false,
     val visibleCount: Int = FEED_PAGE_SIZE,
@@ -60,6 +80,7 @@ private data class FeedDataSnapshot(
     val issues: List<Issue>,
     val projects: List<Project>,
     val activeWorkspace: Workspace?,
+    val workspaces: List<Workspace>,
     val isLoadingIssues: Boolean,
     val isSyncing: Boolean,
     val isOnline: Boolean,
@@ -115,7 +136,27 @@ class FeedViewModel(
     }
 
     fun clearFilters() {
-        filterState.update { it.copy(selectedStatusFilter = "all", searchQuery = "", visibleCount = FEED_PAGE_SIZE) }
+        val hadProject = filterState.value.selectedProjectId != null
+        filterState.update {
+            it.copy(
+                selectedProjectId = null,
+                selectedStatusFilter = "all",
+                selectedDateFilter = FeedDateFilter.ALL,
+                selectedTypeFilter = null,
+                searchQuery = "",
+                visibleCount = FEED_PAGE_SIZE
+            )
+        }
+        if (hadProject) {
+            viewModelScope.launch {
+                repository.loadProjectSegmentAsync(
+                    projectId = null,
+                    statusFilter = null,
+                    searchQuery = null,
+                    forceRefresh = false
+                )
+            }
+        }
     }
 
     private val _snackbarMessages = MutableSharedFlow<String>()
@@ -134,12 +175,14 @@ class FeedViewModel(
         repository.issuesFlow,
         repository.projectsFlow,
         repository.activeWorkspaceFlow,
+        repository.workspacesFlow,
         syncStatusFlow
-    ) { issues, projects, workspace, sync ->
+    ) { issues, projects, workspace, workspaces, sync ->
         FeedDataSnapshot(
             issues = issues,
             projects = projects,
             activeWorkspace = workspace,
+            workspaces = workspaces,
             isLoadingIssues = sync.isLoadingIssues,
             isSyncing = sync.isSyncing,
             isOnline = sync.isOnline,
@@ -152,14 +195,33 @@ class FeedViewModel(
         filterState
     ) { data, filter ->
         val query = filter.searchQuery.trim()
+        val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+        val weekEnd = today.plus(7, DateTimeUnit.DAY)
         val filtered = data.issues.filter { issue ->
             val matchesStatus = filter.selectedStatusFilter == "all" ||
                 issue.status.rawValue == filter.selectedStatusFilter
+            val matchesType = filter.selectedTypeFilter == null ||
+                issue.type == filter.selectedTypeFilter
+            val matchesDate = when (filter.selectedDateFilter) {
+                FeedDateFilter.ALL -> true
+                FeedDateFilter.NO_DATE -> issue.dueDate.isNullOrBlank()
+                FeedDateFilter.OVERDUE -> {
+                    val due = parseIssueDueDate(issue.dueDate)
+                    due != null && due < today &&
+                        issue.status != IssueStatus.DONE &&
+                        issue.status != IssueStatus.CANCELLED
+                }
+                FeedDateFilter.TODAY -> parseIssueDueDate(issue.dueDate) == today
+                FeedDateFilter.THIS_WEEK -> {
+                    val due = parseIssueDueDate(issue.dueDate)
+                    due != null && due >= today && due <= weekEnd
+                }
+            }
             val matchesQuery = query.isEmpty() ||
                 matchesSearch(issue.title, query) ||
                 matchesSearch(issue.code, query) ||
                 matchesSearch(issue.description, query)
-            matchesStatus && matchesQuery
+            matchesStatus && matchesType && matchesDate && matchesQuery
         }
         val displayed = if (filtered.size <= filter.visibleCount) {
             filtered
@@ -180,6 +242,7 @@ class FeedViewModel(
 
         FeedUiState(
             activeWorkspace = data.activeWorkspace,
+            workspaces = data.workspaces,
             projects = data.projects,
             displayedIssues = displayed,
             groupedIssues = grouped,
@@ -189,6 +252,8 @@ class FeedViewModel(
             hasMore = filtered.size > filter.visibleCount,
             selectedProjectId = filter.selectedProjectId,
             selectedStatusFilter = filter.selectedStatusFilter,
+            selectedDateFilter = filter.selectedDateFilter,
+            selectedTypeFilter = filter.selectedTypeFilter,
             searchQuery = filter.searchQuery,
             isSearchExpanded = filter.isSearchExpanded,
             isLoadingIssues = data.isLoadingIssues,
@@ -225,6 +290,13 @@ class FeedViewModel(
         }
     }
 
+    fun switchWorkspace(workspaceId: String) {
+        if (workspaceId == uiState.value.activeWorkspace?.id) return
+        viewModelScope.launch {
+            repository.switchWorkspace(workspaceId)
+        }
+    }
+
     fun selectProject(projectId: String?) {
         filterState.update {
             it.copy(selectedProjectId = projectId, visibleCount = FEED_PAGE_SIZE)
@@ -243,6 +315,23 @@ class FeedViewModel(
         filterState.update {
             it.copy(selectedStatusFilter = statusKey, visibleCount = FEED_PAGE_SIZE)
         }
+    }
+
+    fun selectDateFilter(dateFilter: FeedDateFilter) {
+        filterState.update {
+            it.copy(selectedDateFilter = dateFilter, visibleCount = FEED_PAGE_SIZE)
+        }
+    }
+
+    fun selectTypeFilter(type: IssueType?) {
+        filterState.update {
+            it.copy(selectedTypeFilter = type, visibleCount = FEED_PAGE_SIZE)
+        }
+    }
+
+    private fun parseIssueDueDate(raw: String?): LocalDate? {
+        if (raw.isNullOrBlank() || raw.length < 10) return null
+        return runCatching { LocalDate.parse(raw.substring(0, 10)) }.getOrNull()
     }
 
     fun toggleKpiStatus(status: IssueStatus) {

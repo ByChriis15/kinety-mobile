@@ -39,6 +39,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,15 +56,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
-import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -91,20 +98,15 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.apps.kinety_mobile.data.model.IssueStatus
+import com.apps.kinety_mobile.data.model.IssueType
 import com.apps.kinety_mobile.di.KinetyViewModelFactory
 import com.apps.kinety_mobile.ui.components.IssueCard
 import com.apps.kinety_mobile.ui.components.KinetyBackdrop
 import com.apps.kinety_mobile.ui.components.KinetyFoxLogo
 import com.apps.kinety_mobile.ui.components.KinetyHeaderIconButton
 import com.apps.kinety_mobile.ui.components.KinetyIssueGroupSection
-import com.apps.kinety_mobile.ui.components.KinetyKpiTile
-import com.apps.kinety_mobile.ui.components.WorkspaceBadgePill
 import com.apps.kinety_mobile.ui.components.parseHexColorOrDefault
 import com.apps.kinety_mobile.ui.screens.projects.WebCompactSearchField
-import com.apps.kinety_mobile.ui.theme.StatusBacklog
-import com.apps.kinety_mobile.ui.theme.StatusDone
-import com.apps.kinety_mobile.ui.theme.StatusInProgress
-import com.apps.kinety_mobile.ui.theme.StatusTodo
 
 @Composable
 fun FeedRoute(
@@ -143,8 +145,11 @@ fun FeedRoute(
         celebration = celebration,
         onChangeStatus = viewModel::changeStatus,
         onClearFilters = viewModel::clearFilters,
+        onSwitchWorkspace = viewModel::switchWorkspace,
         onSelectProject = viewModel::selectProject,
         onSelectStatusFilter = viewModel::selectStatusFilter,
+        onSelectDateFilter = viewModel::selectDateFilter,
+        onSelectTypeFilter = viewModel::selectTypeFilter,
         onToggleKpiStatus = viewModel::toggleKpiStatus,
         onSearchQueryChange = viewModel::onSearchQueryChange,
         onToggleStatusCollapse = viewModel::toggleStatusGroupCollapse,
@@ -164,8 +169,11 @@ fun FeedScreen(
     celebration: CelebrationState,
     onChangeStatus: (Issue, IssueStatus) -> Unit,
     onClearFilters: () -> Unit,
+    onSwitchWorkspace: (String) -> Unit,
     onSelectProject: (String?) -> Unit,
     onSelectStatusFilter: (String) -> Unit,
+    onSelectDateFilter: (FeedDateFilter) -> Unit,
+    onSelectTypeFilter: (IssueType?) -> Unit,
     onToggleKpiStatus: (IssueStatus) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onToggleStatusCollapse: (IssueStatus) -> Unit,
@@ -193,7 +201,15 @@ fun FeedScreen(
 
     // Menú contextual (pulsación larga) sobre una issue.
     var menuIssue by remember { mutableStateOf<Issue?>(null) }
-    val hasFilters = uiState.searchQuery.isNotBlank() || uiState.selectedStatusFilter != "all"
+    var showFiltersSheet by remember { mutableStateOf(false) }
+    val activeModalFiltersCount = listOfNotNull(
+        uiState.selectedProjectId,
+        uiState.selectedDateFilter.takeIf { it != FeedDateFilter.ALL },
+        uiState.selectedTypeFilter
+    ).size
+    val hasFilters = uiState.searchQuery.isNotBlank() ||
+        uiState.selectedStatusFilter != "all" ||
+        activeModalFiltersCount > 0
 
     KinetyBackdrop {
         Scaffold(
@@ -206,40 +222,97 @@ fun FeedScreen(
                     .fillMaxSize()
                     .padding(padding)
             ) {
-                // Header
+                // Header: solo nombre del workspace + selector si hay más de uno
+                var workspaceMenuExpanded by remember { mutableStateOf(false) }
+                val hasMultipleWorkspaces = uiState.workspaces.size > 1
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        WorkspaceBadgePill(name = uiState.activeWorkspace?.name ?: "Kinety")
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Mi trabajo",
-                            style = MaterialTheme.typography.headlineMedium,
-                            modifier = Modifier.semantics { heading() },
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(KinetyRadius.sm))
+                                .then(
+                                    if (hasMultipleWorkspaces) {
+                                        Modifier.clickable(role = Role.DropdownList) {
+                                            workspaceMenuExpanded = true
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = uiState.activeWorkspace?.name ?: "Kinety",
+                                style = MaterialTheme.typography.headlineMedium,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .semantics { heading() },
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (hasMultipleWorkspaces) {
+                                Icon(
+                                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                                    contentDescription = "Cambiar workspace",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        KinetyHeaderIconButton(
-                            icon = if (uiState.isCompactView) Icons.Outlined.ViewAgenda else Icons.AutoMirrored.Outlined.FormatListBulleted,
-                            contentDescription = if (uiState.isCompactView) "Cambiar a vista de tarjetas" else "Cambiar a lista agrupada por estado",
-                            onClick = onToggleCompactView
-                        )
-                        KinetyPrimaryPillButton(
-                            icon = Icons.Outlined.Add,
-                            label = "Nueva issue",
-                            onClick = onCreateIssueClick
-                        )
+                        if (hasMultipleWorkspaces) {
+                            DropdownMenu(
+                                expanded = workspaceMenuExpanded,
+                                onDismissRequest = { workspaceMenuExpanded = false },
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(KinetyRadius.md)
+                            ) {
+                                uiState.workspaces.forEach { workspace ->
+                                    val isSelected = workspace.id == uiState.activeWorkspace?.id
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = workspace.name,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (isSelected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        trailingIcon = if (isSelected) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Check,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                        onClick = {
+                                            workspaceMenuExpanded = false
+                                            onSwitchWorkspace(workspace.id)
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -295,84 +368,13 @@ fun FeedScreen(
                     }
                 }
 
-                // Project Segment Selector
-                if (uiState.projects.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        item(key = "proj-all") {
-                            ProjectSegmentChip(
-                                label = "Todos los proyectos",
-                                dotColor = MaterialTheme.colorScheme.primary,
-                                isSelected = uiState.selectedProjectId == null,
-                                onClick = { onSelectProject(null) }
-                            )
-                        }
-                        items(uiState.projects, key = { it.id }) { proj ->
-                            val projColor = parseHexColorOrDefault(proj.color, MaterialTheme.colorScheme.primary)
-                            ProjectSegmentChip(
-                                label = proj.name,
-                                keyBadge = proj.key,
-                                dotColor = projColor,
-                                isSelected = uiState.selectedProjectId == proj.id,
-                                onClick = { onSelectProject(proj.id) }
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
-
-                // KPI Summary Strip
+                // Search Bar + Filter Button + View Toggle Button
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    KinetyKpiTile(
-                        label = "Backlog",
-                        count = uiState.backlogCount,
-                        accentColor = StatusBacklog,
-                        isSelected = uiState.selectedStatusFilter == IssueStatus.BACKLOG.rawValue,
-                        onClick = { onToggleKpiStatus(IssueStatus.BACKLOG) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    KinetyKpiTile(
-                        label = "Por hacer",
-                        count = uiState.todoCount,
-                        accentColor = StatusTodo,
-                        isSelected = uiState.selectedStatusFilter == IssueStatus.TODO.rawValue,
-                        onClick = { onToggleKpiStatus(IssueStatus.TODO) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    KinetyKpiTile(
-                        label = "En progreso",
-                        count = uiState.inProgressCount,
-                        accentColor = StatusInProgress,
-                        isSelected = uiState.selectedStatusFilter == IssueStatus.IN_PROGRESS.rawValue,
-                        onClick = { onToggleKpiStatus(IssueStatus.IN_PROGRESS) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    KinetyKpiTile(
-                        label = "Hecho",
-                        count = uiState.doneCount,
-                        accentColor = StatusDone,
-                        isSelected = uiState.selectedStatusFilter == IssueStatus.DONE.rawValue,
-                        onClick = { onToggleKpiStatus(IssueStatus.DONE) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Always-accessible Web-style Compact Search Bar + Issue Count
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     WebCompactSearchField(
                         value = uiState.searchQuery,
@@ -380,15 +382,31 @@ fun FeedScreen(
                         placeholder = "Buscar por título o código...",
                         modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        text = "${uiState.totalFilteredCount} issues",
-                        fontFamily = KinetyMono,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Box {
+                        KinetyHeaderIconButton(
+                            icon = Icons.Outlined.Tune,
+                            contentDescription = "Filtrar issues",
+                            onClick = { showFiltersSheet = true }
+                        )
+                        if (activeModalFiltersCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 6.dp, end = 6.dp)
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                        }
+                    }
+                    KinetyHeaderIconButton(
+                        icon = if (uiState.isCompactView) Icons.Outlined.ViewAgenda else Icons.AutoMirrored.Outlined.FormatListBulleted,
+                        contentDescription = if (uiState.isCompactView) "Cambiar a vista de tarjetas" else "Cambiar a lista agrupada por estado",
+                        onClick = onToggleCompactView
                     )
                 }
 
-                // Filtro activo: se dice en texto y se quita con un toque (los contadores de arriba filtran).
+                // Filtro activo: se dice en texto y se quita con un toque.
                 AnimatedVisibility(visible = hasFilters) {
                     Row(
                         modifier = Modifier
@@ -396,8 +414,12 @@ fun FeedScreen(
                             .padding(horizontal = 20.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val projectName = uiState.projects.firstOrNull { it.id == uiState.selectedProjectId }?.name
                         val statusName = IssueStatus.entries.firstOrNull { it.rawValue == uiState.selectedStatusFilter }?.displayName
                         val parts = listOfNotNull(
+                            projectName?.let { "Proyecto: $it" },
+                            uiState.selectedDateFilter.takeIf { it != FeedDateFilter.ALL }?.let { "Fecha: ${it.displayName}" },
+                            uiState.selectedTypeFilter?.let { "Tipo: ${it.displayName}" },
                             statusName?.let { "Estado: $it" },
                             uiState.searchQuery.takeIf { it.isNotBlank() }?.let { "«${it.trim()}»" }
                         )
@@ -410,6 +432,234 @@ fun FeedScreen(
                         )
                         TextButton(onClick = onClearFilters, modifier = Modifier.heightIn(min = 44.dp)) {
                             Text("Quitar filtros", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+
+                if (showFiltersSheet) {
+                    var projectPickerExpanded by remember { mutableStateOf(false) }
+                    var projectSearchQuery by remember { mutableStateOf("") }
+                    val selectedProject = uiState.projects.firstOrNull { it.id == uiState.selectedProjectId }
+
+                    ModalBottomSheet(
+                        onDismissRequest = { showFiltersSheet = false },
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .padding(bottom = 28.dp),
+                            verticalArrangement = Arrangement.spacedBy(18.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Filtros",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                if (activeModalFiltersCount > 0) {
+                                    TextButton(onClick = {
+                                        onClearFilters()
+                                        showFiltersSheet = false
+                                    }) {
+                                        Text("Limpiar")
+                                    }
+                                }
+                            }
+
+                            // Proyecto: Select con buscador
+                            if (uiState.projects.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "Proyecto",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    val selectedColor = if (selectedProject != null) {
+                                        parseHexColorOrDefault(selectedProject.color, MaterialTheme.colorScheme.primary)
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(KinetyRadius.md))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (projectPickerExpanded) {
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                                                },
+                                                shape = RoundedCornerShape(KinetyRadius.md)
+                                            )
+                                            .clickable {
+                                                projectPickerExpanded = !projectPickerExpanded
+                                                if (!projectPickerExpanded) projectSearchQuery = ""
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(selectedColor)
+                                        )
+                                        Text(
+                                            text = selectedProject?.name ?: "Todos los proyectos",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (selectedProject != null) {
+                                            Text(
+                                                text = selectedProject.key,
+                                                fontFamily = KinetyMono,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = if (projectPickerExpanded) {
+                                                Icons.Outlined.KeyboardArrowUp
+                                            } else {
+                                                Icons.Outlined.KeyboardArrowDown
+                                            },
+                                            contentDescription = "Seleccionar proyecto",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+
+                                    AnimatedVisibility(visible = projectPickerExpanded) {
+                                        val query = projectSearchQuery.trim()
+                                        val filteredProjects = remember(uiState.projects, query) {
+                                            if (query.isEmpty()) {
+                                                uiState.projects
+                                            } else {
+                                                uiState.projects.filter {
+                                                    it.name.contains(query, ignoreCase = true) ||
+                                                        it.key.contains(query, ignoreCase = true)
+                                                }
+                                            }
+                                        }
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(KinetyRadius.md))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                                                .border(
+                                                    1.dp,
+                                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+                                                    RoundedCornerShape(KinetyRadius.md)
+                                                )
+                                                .padding(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            WebCompactSearchField(
+                                                value = projectSearchQuery,
+                                                onValueChange = { projectSearchQuery = it },
+                                                placeholder = "Buscar proyecto...",
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            LazyColumn(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(max = 190.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                if (query.isEmpty()) {
+                                                    item(key = "select-proj-all") {
+                                                        ProjectSelectRow(
+                                                            name = "Todos los proyectos",
+                                                            keyBadge = null,
+                                                            dotColor = MaterialTheme.colorScheme.primary,
+                                                            isSelected = uiState.selectedProjectId == null,
+                                                            onClick = {
+                                                                onSelectProject(null)
+                                                                projectPickerExpanded = false
+                                                                projectSearchQuery = ""
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                                items(filteredProjects, key = { "select-${it.id}" }) { proj ->
+                                                    val projColor = parseHexColorOrDefault(
+                                                        proj.color,
+                                                        MaterialTheme.colorScheme.primary
+                                                    )
+                                                    ProjectSelectRow(
+                                                        name = proj.name,
+                                                        keyBadge = proj.key,
+                                                        dotColor = projColor,
+                                                        isSelected = uiState.selectedProjectId == proj.id,
+                                                        onClick = {
+                                                            onSelectProject(proj.id)
+                                                            projectPickerExpanded = false
+                                                            projectSearchQuery = ""
+                                                        }
+                                                    )
+                                                }
+                                                if (filteredProjects.isEmpty() && query.isNotEmpty()) {
+                                                    item(key = "select-proj-empty") {
+                                                        Text(
+                                                            text = "Sin resultados para «$query»",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Fecha: presets a modo de tabs
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Fecha",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FilterSegmentedTabs(
+                                    options = FeedDateFilter.entries,
+                                    selected = uiState.selectedDateFilter,
+                                    labelOf = { it.displayName },
+                                    onSelect = onSelectDateFilter,
+                                    scrollable = true
+                                )
+                            }
+
+                            // Tipo de issue: presets a modo de tabs
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Tipo de issue",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                val typeOptions = remember { listOf<IssueType?>(null) + IssueType.entries }
+                                FilterSegmentedTabs(
+                                    options = typeOptions,
+                                    selected = uiState.selectedTypeFilter,
+                                    labelOf = { it?.displayName ?: "Todos" },
+                                    onSelect = onSelectTypeFilter,
+                                    scrollable = false
+                                )
+                            }
                         }
                     }
                 }
@@ -654,6 +904,126 @@ private fun ProjectSegmentChip(
                 fontWeight = FontWeight.SemiBold,
                 color = if (isSelected) dotColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
             )
+        }
+    }
+}
+
+@Composable
+private fun ProjectSelectRow(
+    name: String,
+    keyBadge: String?,
+    dotColor: Color,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(KinetyRadius.sm))
+            .background(
+                if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                else Color.Transparent
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(dotColor)
+        )
+        Text(
+            text = name,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (!keyBadge.isNullOrBlank()) {
+            Text(
+                text = keyBadge,
+                fontFamily = KinetyMono,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (isSelected) {
+            Icon(
+                imageVector = Icons.Outlined.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun <T> FilterSegmentedTabs(
+    options: List<T>,
+    selected: T,
+    labelOf: (T) -> String,
+    onSelect: (T) -> Unit,
+    scrollable: Boolean
+) {
+    val trackShape = RoundedCornerShape(KinetyRadius.md)
+    val tabShape = RoundedCornerShape(KinetyRadius.sm)
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .clip(trackShape)
+        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), trackShape)
+        .padding(3.dp)
+        .then(if (scrollable) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+
+    Row(
+        modifier = rowModifier,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        options.forEach { option ->
+            val isSelected = option == selected
+            Box(
+                modifier = (if (scrollable) Modifier else Modifier.weight(1f))
+                    .height(36.dp)
+                    .clip(tabShape)
+                    .background(
+                        if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                        else Color.Transparent
+                    )
+                    .then(
+                        if (isSelected) {
+                            Modifier.border(
+                                1.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                tabShape
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .clickable(role = Role.Tab) { onSelect(option) }
+                    .padding(horizontal = if (scrollable) 14.dp else 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = labelOf(option),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.onBackground
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
