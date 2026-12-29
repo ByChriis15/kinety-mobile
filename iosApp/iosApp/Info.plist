@@ -31,7 +31,7 @@
 			</array>
 		</dict>
 	</array>
-	<!-- Los llena Codemagic con las variables del grupo kinety_env (ver codemagic.yaml). -->
+	<!-- Los llena Xcode Cloud en iosApp/ci_scripts/ci_post_clone.sh. -->
 	<key>KinetyApiUrl</key>
 	<string></string>
 	<key>ClerkPublishableKey</key>

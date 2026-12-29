@@ -161,7 +161,7 @@ No se abrió la app en ningún emulador ni dispositivo, como pediste. Solo se co
 5. **Widget iOS.**
    - Crear el App Group `group.com.seally.kinety` y la extensión WidgetKit, con su propio App ID y perfil.
    - Escribir las issues activas en el contenedor compartido desde `SyncHooks.onSynced`.
-   - Agregar el perfil nuevo en `codemagic.yaml`.
+   - Configurar el perfil/signing de la extensión en Xcode Cloud.
 6. **Push nativo (36).**
    - Backend: tabla de tokens de dispositivo, un endpoint para registrarlos y un envío FCM/APNs leyendo `push_outbox`.
    - Android: Firebase y el permiso `POST_NOTIFICATIONS`.

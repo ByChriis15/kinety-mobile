@@ -16,7 +16,7 @@ import platform.UIKit.UIViewController
 
 /**
  * Punto de entrada para Swift: `MainViewControllerKt.MainViewController(apiUrl:clerkPublishableKey:appVersion:)`.
- * Los valores vienen del Info.plist, que Codemagic llena con las variables del grupo `kinety_env`.
+ * Los valores vienen del Info.plist, que Xcode Cloud llena en `iosApp/ci_scripts/ci_post_clone.sh`.
  * [appVersion] es `CFBundleShortVersionString`.
  */
 fun MainViewController(apiUrl: String, clerkPublishableKey: String, appVersion: String): UIViewController {
