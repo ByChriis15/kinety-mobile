@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 data class SettingsUiState(
     val userName: String = "Usuario Kinety",
     val userEmail: String = "",
+    val userAvatarUrl: String? = null,
     val authMode: AuthMode = AuthMode.LOCAL,
     val themeMode: AppThemeMode = AppThemeMode.MERLOT_NOIR,
     val hapticsEnabled: Boolean = true,
@@ -69,13 +70,15 @@ class SettingsViewModel(
 
     val uiState: StateFlow<SettingsUiState> = combine(
         userSnapshot,
+        repository.userAvatarUrlFlow,
         repository.activeWorkspaceFlow,
         repository.notificationsEnabledFlow,
         isSyncingFlow
-    ) { user, activeWorkspace, notificationsEnabled, isSyncing ->
+    ) { user, avatarUrl, activeWorkspace, notificationsEnabled, isSyncing ->
         SettingsUiState(
             userName = user.userName,
             userEmail = user.userEmail,
+            userAvatarUrl = avatarUrl,
             authMode = user.authMode,
             themeMode = user.themeMode,
             hapticsEnabled = user.hapticsEnabled,
@@ -88,6 +91,12 @@ class SettingsViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = SettingsUiState()
     )
+
+    init {
+        viewModelScope.launch {
+            runCatching { repository.validateSessionOnStartup() }
+        }
+    }
 
     fun setThemeMode(mode: AppThemeMode) {
         viewModelScope.launch {

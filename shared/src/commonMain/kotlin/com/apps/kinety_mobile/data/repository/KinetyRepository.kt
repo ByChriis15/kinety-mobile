@@ -70,6 +70,7 @@ interface KinetyRepository {
     val authModeFlow: Flow<AuthMode>
     val userNameFlow: Flow<String>
     val userEmailFlow: Flow<String>
+    val userAvatarUrlFlow: Flow<String?>
     val userIdFlow: Flow<String>
 
     suspend fun setThemeMode(mode: AppThemeMode)

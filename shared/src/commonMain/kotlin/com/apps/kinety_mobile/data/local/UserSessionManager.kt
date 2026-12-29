@@ -22,6 +22,7 @@ class UserSessionManager(private val dataStore: DataStore<Preferences>) {
         private val KEY_USER_ID = stringPreferencesKey("user_id")
         private val KEY_USER_NAME = stringPreferencesKey("user_name")
         private val KEY_USER_EMAIL = stringPreferencesKey("user_email")
+        private val KEY_USER_AVATAR_URL = stringPreferencesKey("user_avatar_url")
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         private val KEY_LAST_PROJECT_ID = stringPreferencesKey("last_project_id")
@@ -64,6 +65,10 @@ class UserSessionManager(private val dataStore: DataStore<Preferences>) {
 
     val userEmailFlow: Flow<String> = dataStore.data.map { prefs ->
         prefs[KEY_USER_EMAIL] ?: ""
+    }
+
+    val userAvatarUrlFlow: Flow<String?> = dataStore.data.map { prefs ->
+        prefs[KEY_USER_AVATAR_URL]?.takeIf { it.isNotBlank() }
     }
 
     val userIdFlow: Flow<String> = dataStore.data.map { prefs ->
@@ -116,15 +121,37 @@ class UserSessionManager(private val dataStore: DataStore<Preferences>) {
         name: String,
         email: String,
         rememberMe: Boolean,
-        authMode: AuthMode = AuthMode.LOCAL
+        authMode: AuthMode = AuthMode.LOCAL,
+        avatarUrl: String? = null
     ) {
         dataStore.edit { prefs ->
             prefs[KEY_IS_LOGGED_IN] = true
             prefs[KEY_USER_ID] = userId
             prefs[KEY_USER_NAME] = name
             prefs[KEY_USER_EMAIL] = email
+            if (!avatarUrl.isNullOrBlank()) {
+                prefs[KEY_USER_AVATAR_URL] = avatarUrl
+            } else {
+                prefs.remove(KEY_USER_AVATAR_URL)
+            }
             prefs[KEY_REMEMBER_ME] = rememberMe
             prefs[KEY_AUTH_MODE] = authMode.name
+        }
+    }
+
+    suspend fun updateUserProfile(
+        name: String,
+        email: String,
+        avatarUrl: String?
+    ) {
+        dataStore.edit { prefs ->
+            if (name.isNotBlank()) prefs[KEY_USER_NAME] = name
+            if (email.isNotBlank()) prefs[KEY_USER_EMAIL] = email
+            if (!avatarUrl.isNullOrBlank()) {
+                prefs[KEY_USER_AVATAR_URL] = avatarUrl
+            } else {
+                prefs.remove(KEY_USER_AVATAR_URL)
+            }
         }
     }
 
@@ -200,6 +227,7 @@ class UserSessionManager(private val dataStore: DataStore<Preferences>) {
             prefs.remove(KEY_USER_ID)
             prefs.remove(KEY_USER_NAME)
             prefs.remove(KEY_USER_EMAIL)
+            prefs.remove(KEY_USER_AVATAR_URL)
             prefs.remove(KEY_CLERK_CLIENT_TOKEN)
             prefs.remove(KEY_CLERK_SESSION_ID)
             prefs.remove(KEY_API_TOKEN)

@@ -195,6 +195,7 @@ class DefaultKinetyRepository(
     override val authModeFlow: Flow<AuthMode> = sessionManager.authModeFlow
     override val userNameFlow: Flow<String> = sessionManager.userNameFlow
     override val userEmailFlow: Flow<String> = sessionManager.userEmailFlow
+    override val userAvatarUrlFlow: Flow<String?> = sessionManager.userAvatarUrlFlow
     override val userIdFlow: Flow<String> = sessionManager.userIdFlow
 
     override suspend fun setThemeMode(mode: AppThemeMode) = withContext(ioDispatcher) {
@@ -394,6 +395,9 @@ class DefaultKinetyRepository(
         }
 
         val meResult = KinetyApiClient.getMe(baseUrl, token)
+        meResult.getOrNull()?.let { user ->
+            sessionManager.updateUserProfile(user.name, user.email, user.avatarUrl)
+        }
         val err = meResult.exceptionOrNull()
         if (err is KinetyHttpException && err.code == 401) {
             // Try once with forced refresh (in case backup PAT was revoked on web)
@@ -402,6 +406,9 @@ class DefaultKinetyRepository(
             val freshToken = getActiveBearerToken(forceRefresh = true)
             if (!freshToken.isNullOrBlank() && freshToken != token) {
                 val retryMe = KinetyApiClient.getMe(baseUrl, freshToken)
+                retryMe.getOrNull()?.let { user ->
+                    sessionManager.updateUserProfile(user.name, user.email, user.avatarUrl)
+                }
                 if (retryMe.isSuccess) return@withContext true
                 val retryErr = retryMe.exceptionOrNull()
                 if (retryErr is KinetyHttpException && retryErr.code == 401) {
@@ -537,7 +544,7 @@ class DefaultKinetyRepository(
                 KinetyApiClient.createPersonalAccessToken(baseUrl, complete.jwt, "Kinety Mobile")
                     .getOrNull()
                     ?.let { sessionManager.savePatToken(it) }
-                sessionManager.saveSession(user.id, user.name, user.email, rememberMe, AuthMode.CLERK)
+                sessionManager.saveSession(user.id, user.name, user.email, rememberMe, AuthMode.CLERK, user.avatarUrl)
                 Result.success(user)
             },
             onFailure = { err ->
@@ -564,7 +571,7 @@ class DefaultKinetyRepository(
         meResult.fold(
             onSuccess = { user ->
                 resetWorkspaceCacheState()
-                sessionManager.saveSession(user.id, user.name, user.email, rememberMe, AuthMode.PAT)
+                sessionManager.saveSession(user.id, user.name, user.email, rememberMe, AuthMode.PAT, user.avatarUrl)
                 refreshAll()
                 Result.success(user)
             },

@@ -1,12 +1,13 @@
 package com.apps.kinety_mobile.ui.screens.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,24 +17,23 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -51,6 +51,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -58,10 +60,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.apps.kinety_mobile.data.model.AuthMode
 import com.apps.kinety_mobile.di.KinetyViewModelFactory
 import com.apps.kinety_mobile.platform.PRIVACY_URL
 import com.apps.kinety_mobile.platform.TERMS_URL
+import com.apps.kinety_mobile.platform.http.KinetyHttp
+import com.apps.kinety_mobile.platform.ui.decodeImageBitmap
 import com.apps.kinety_mobile.platform.ui.rememberNotificationPermissionState
 import com.apps.kinety_mobile.platform.ui.supportsDeviceNotifications
 import com.apps.kinety_mobile.ui.components.ConfirmDeleteDialog
@@ -73,11 +76,12 @@ import com.apps.kinety_mobile.ui.theme.AppThemeMode
 import com.apps.kinety_mobile.ui.theme.KinetyMono
 import com.apps.kinety_mobile.ui.theme.KinetyRadius
 import com.apps.kinety_mobile.ui.theme.KinetySpacing
-import com.apps.kinety_mobile.ui.theme.LocalKinetySemantic
 import com.apps.kinety_mobile.ui.theme.rememberKinetyHaptics
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.withContext
 
-/** El restablecimiento del catálogo demo local sigue en el código pero ya no se ofrece en pantalla. */
-private const val SHOW_DEMO_RESET = false
+private val avatarBitmapCache = mutableMapOf<String, ImageBitmap>()
 
 @Composable
 fun SettingsRoute(
@@ -102,9 +106,6 @@ fun SettingsRoute(
         onSelectTheme = viewModel::setThemeMode,
         onSetHaptics = viewModel::setHapticsEnabled,
         onToggleNotifications = viewModel::setNotificationsEnabled,
-        onSendTestNotification = viewModel::sendTestNotification,
-        onSyncCloud = viewModel::syncWithCloud,
-        onResetSeedData = viewModel::resetSeedData,
         onConfirmLogout = viewModel::logout
     )
 }
@@ -116,13 +117,11 @@ fun SettingsScreen(
     onSelectTheme: (AppThemeMode) -> Unit,
     onSetHaptics: (Boolean) -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
-    onSendTestNotification: () -> Unit,
-    onSyncCloud: () -> Unit,
-    onResetSeedData: () -> Unit,
     onConfirmLogout: () -> Unit
 ) {
-    var showResetDialog by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var themeMenuExpanded by remember { mutableStateOf(false) }
+    var languageMenuExpanded by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
     val haptics = rememberKinetyHaptics()
     val uriHandler = LocalUriHandler.current
@@ -142,7 +141,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(KinetySpacing.xl)
             ) {
                 Text(
-                    text = "Ajustes",
+                    text = "Configuración",
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.semantics { heading() }
@@ -150,77 +149,168 @@ fun SettingsScreen(
 
                 ProfileCard(uiState)
 
-                // Temas
+                // Preferencias (Tema e Idioma, como en Kinety Web)
                 Column {
-                    SectionLabel("TEMAS DE KINETY")
+                    SectionLabel("PREFERENCIAS")
                     Spacer(Modifier.height(KinetySpacing.sm))
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(KinetySpacing.sm),
-                        contentPadding = PaddingValues(end = KinetySpacing.xs)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(KinetyRadius.card)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, KinetyRadius.card)
                     ) {
-                        items(AppThemeMode.entries) { mode ->
-                            val isSelected = uiState.themeMode == mode
-                            Column(
-                                modifier = Modifier
-                                    .width(112.dp)
-                                    .heightIn(min = KinetySpacing.touchTarget)
-                                    .clip(KinetyRadius.card)
-                                    .background(
-                                        if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                        else MaterialTheme.colorScheme.surfaceVariant
-                                    )
-                                    .border(
-                                        width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.outline,
-                                        shape = KinetyRadius.card
-                                    )
-                                    .selectable(
-                                        selected = isSelected,
-                                        role = Role.RadioButton,
-                                        onClick = {
-                                            haptics.tap()
-                                            onSelectTheme(mode)
-                                        }
-                                    )
-                                    .padding(KinetySpacing.md),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(mode.swatchBg)
-                                        .border(1.5.dp, mode.swatchPrimary, CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Check,
-                                            contentDescription = null,
-                                            tint = mode.swatchPrimary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(14.dp)
-                                                .clip(CircleShape)
-                                                .background(mode.swatchPrimary)
-                                        )
-                                    }
+                        // Selector compacto de Tema
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    haptics.tap()
+                                    themeMenuExpanded = !themeMenuExpanded
                                 }
-                                Spacer(Modifier.height(KinetySpacing.sm))
+                                .heightIn(min = KinetySpacing.touchTarget)
+                                .padding(horizontal = KinetySpacing.lg, vertical = KinetySpacing.md),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ThemeColorSwatch(mode = uiState.themeMode, size = 22.dp)
+                            Spacer(Modifier.width(KinetySpacing.md))
+                            Column(Modifier.weight(1f)) {
                                 Text(
-                                    text = mode.displayName,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    text = "Tema",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onBackground
                                 )
                                 Text(
-                                    text = mode.subtitle,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    text = uiState.themeMode.displayName,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                            Icon(
+                                imageVector = if (themeMenuExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                contentDescription = if (themeMenuExpanded) "Contraer temas" else "Desplegar temas",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        AnimatedVisibility(visible = themeMenuExpanded) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.35f))
+                            ) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                                AppThemeMode.entries.forEach { mode ->
+                                    val isSelected = uiState.themeMode == mode
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .selectable(
+                                                selected = isSelected,
+                                                role = Role.RadioButton,
+                                                onClick = {
+                                                    haptics.tap()
+                                                    onSelectTheme(mode)
+                                                    themeMenuExpanded = false
+                                                }
+                                            )
+                                            .padding(horizontal = KinetySpacing.lg, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        ThemeColorSwatch(mode = mode, size = 20.dp)
+                                        Spacer(Modifier.width(KinetySpacing.md))
+                                        Text(
+                                            text = mode.displayName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Check,
+                                                contentDescription = "Seleccionado",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+
+                        // Selector de Idioma (por el momento solo Español)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    haptics.tap()
+                                    languageMenuExpanded = !languageMenuExpanded
+                                }
+                                .heightIn(min = KinetySpacing.touchTarget)
+                                .padding(horizontal = KinetySpacing.lg, vertical = KinetySpacing.md),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Language,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.width(KinetySpacing.md))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = "Idioma",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+                                Text(
+                                    text = "Español",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                imageVector = if (languageMenuExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                contentDescription = if (languageMenuExpanded) "Contraer idiomas" else "Desplegar idiomas",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        AnimatedVisibility(visible = languageMenuExpanded) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.35f))
+                            ) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            haptics.tap()
+                                            languageMenuExpanded = false
+                                        }
+                                        .padding(horizontal = KinetySpacing.lg, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Español",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = "Seleccionado",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -324,71 +414,31 @@ fun SettingsScreen(
                                 )
                             }
 
-                            OutlinedButton(
-                                onClick = {
-                                    haptics.tap()
-                                    if (!hasSystemPermission) {
+                            if (!hasSystemPermission) {
+                                OutlinedButton(
+                                    onClick = {
+                                        haptics.tap()
                                         requestNotificationPermission()
-                                    } else {
-                                        onSendTestNotification()
-                                    }
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = KinetySpacing.touchTarget),
-                                shape = KinetyRadius.small
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.NotificationsActive,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(KinetySpacing.sm))
-                                Text(
-                                    text = if (!hasSystemPermission) "Permitir notificaciones" else "Enviar notificación de prueba",
-                                    style = MaterialTheme.typography.labelLarge
-                                )
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = KinetySpacing.touchTarget),
+                                    shape = KinetyRadius.small
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.NotificationsActive,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(KinetySpacing.sm))
+                                    Text(
+                                        text = "Permitir notificaciones",
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
                             }
                         }
                     }
-                }
-
-                // Sincronización
-                if (uiState.authMode != AuthMode.LOCAL) {
-                    Column {
-                        SectionLabel("SINCRONIZACIÓN")
-                        Spacer(Modifier.height(KinetySpacing.sm))
-                        Button(
-                            onClick = onSyncCloud,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = KinetySpacing.touchTarget),
-                            shape = KinetyRadius.small,
-                            enabled = !uiState.isSyncing
-                        ) {
-                            if (uiState.isSyncing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    strokeWidth = 2.dp
-                                )
-                                Spacer(Modifier.width(KinetySpacing.sm))
-                                Text("Sincronizando…", style = MaterialTheme.typography.labelLarge)
-                            } else {
-                                Icon(Icons.Outlined.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(KinetySpacing.sm))
-                                Text("Sincronizar con Kinety", style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-                    }
-                }
-
-                if (SHOW_DEMO_RESET && uiState.authMode == AuthMode.LOCAL) {
-                    androidx.compose.material3.OutlinedButton(
-                        onClick = { showResetDialog = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = KinetyRadius.small
-                    ) { Text("Restaurar Catálogo Demo Local") }
                 }
 
                 AboutSection(
@@ -419,18 +469,6 @@ fun SettingsScreen(
         }
     }
 
-    if (showResetDialog) {
-        ConfirmDeleteDialog(
-            title = "Restaurar datos de ejemplo",
-            message = "¿Deseas restablecer los proyectos, módulos e issues locales de ejemplo?",
-            onConfirm = {
-                showResetDialog = false
-                onResetSeedData()
-            },
-            onDismiss = { showResetDialog = false }
-        )
-    }
-
     if (showLogoutDialog) {
         ConfirmDeleteDialog(
             title = "¿Cerrar sesión?",
@@ -441,6 +479,28 @@ fun SettingsScreen(
                 onConfirmLogout()
             },
             onDismiss = { showLogoutDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun ThemeColorSwatch(
+    mode: AppThemeMode,
+    size: androidx.compose.ui.unit.Dp
+) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(mode.swatchBg)
+            .border(1.5.dp, mode.swatchPrimary, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(size * 0.42f)
+                .clip(CircleShape)
+                .background(mode.swatchPrimary)
         )
     }
 }
@@ -457,6 +517,28 @@ private fun SectionLabel(text: String) {
 
 @Composable
 private fun ProfileCard(uiState: SettingsUiState) {
+    val avatarUrl = uiState.userAvatarUrl
+    var avatarBitmap by remember(avatarUrl) {
+        mutableStateOf(avatarUrl?.let { avatarBitmapCache[it] })
+    }
+
+    LaunchedEffect(avatarUrl) {
+        if (!avatarUrl.isNullOrBlank() && avatarBitmap == null) {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    val res = KinetyHttp.send("GET", avatarUrl)
+                    if (res.code in 200..299 && res.bytes.isNotEmpty()) {
+                        decodeImageBitmap(res.bytes)
+                    } else null
+                }.getOrNull()
+            }
+            if (loaded != null) {
+                avatarBitmapCache[avatarUrl] = loaded
+                avatarBitmap = loaded
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -474,13 +556,23 @@ private fun ProfileCard(uiState: SettingsUiState) {
                     .background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = uiState.userName.split(" ").take(2)
-                        .mapNotNull { it.firstOrNull()?.uppercase() }
-                        .joinToString("").ifEmpty { "K" },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onPrimary
-                )
+                val bmp = avatarBitmap
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = "Foto de perfil de ${uiState.userName}",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Text(
+                        text = uiState.userName.split(" ").take(2)
+                            .mapNotNull { it.firstOrNull()?.uppercase() }
+                            .joinToString("").ifEmpty { "K" },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
             }
 
             Spacer(Modifier.width(KinetySpacing.md))
@@ -497,32 +589,6 @@ private fun ProfileCard(uiState: SettingsUiState) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-                Spacer(Modifier.height(KinetySpacing.xs))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(KinetySpacing.sm)
-                ) {
-                    val success = LocalKinetySemantic.current.success
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(success.copy(alpha = 0.16f))
-                            .padding(horizontal = KinetySpacing.sm, vertical = KinetySpacing.xxs)
-                    ) {
-                        Text(
-                            text = "KINETY CLOUD",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = KinetyMono),
-                            color = success
-                        )
-                    }
-                    if (uiState.activeWorkspace != null) {
-                        Text(
-                            text = uiState.activeWorkspace.name,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                 }
             }
         }

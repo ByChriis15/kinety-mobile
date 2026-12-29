@@ -64,12 +64,17 @@ object KinetyApiClient {
             val resp = request("GET", "${normalizeUrl(baseUrl)}/api/me", token, null)
             requireSuccess(resp)
             val obj = JSONObject(resp.body)
+            val avatarUrl = listOf("avatar_url", "avatarUrl", "image_url", "imageUrl", "avatar")
+                .firstNotNullOfOrNull { key ->
+                    obj.optString(key, "").trim().takeIf { it.isNotBlank() && it != "null" }
+                }
             User(
                 id = obj.optString("id"),
                 name = obj.optString("name", "Usuario Kinety"),
                 email = obj.optString("email", ""),
                 initials = obj.optString("initials", "K"),
-                color = obj.optString("color", "#A33C59")
+                color = obj.optString("color", "#A33C59"),
+                avatarUrl = avatarUrl
             )
         }
     }
