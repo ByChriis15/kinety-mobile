@@ -755,6 +755,12 @@ class DefaultKinetyRepository(
                 )
                 executeAuthenticated { token ->
                     KinetyApiClient.createProject(baseUrl, token, wsId, project)
+                }.onSuccess { created ->
+                    if (created.id.isNotBlank() && created.id != op.entityId) {
+                        dbHelper.deleteProject(op.entityId)
+                        dbHelper.insertProject(created)
+                        refreshProjects()
+                    }
                 }.map { Unit }
             }
             "UPDATE_PROJECT" -> {
@@ -1196,6 +1202,11 @@ class DefaultKinetyRepository(
 
     override suspend fun createIssue(issue: Issue): Result<Issue> = withContext(ioDispatcher) {
         if (isRemoteMode()) {
+            if (issue.projectId.startsWith("proj-")) {
+                return@withContext Result.failure(
+                    Exception("Este proyecto aún no está sincronizado con el servidor. Actualiza tus proyectos e intenta de nuevo.")
+                )
+            }
             val createdResult = executeAuthenticated { token ->
                 KinetyApiClient.createIssue(baseUrl, token, issue)
             }
@@ -1611,8 +1622,10 @@ class DefaultKinetyRepository(
                     }
                     dbHelper.enqueuePendingOp("CREATE_PROJECT", project.id, payload.toString())
                     refreshPendingCount()
+                    project
+                } else {
+                    return@withContext false
                 }
-                project
             }
         } else project
 
