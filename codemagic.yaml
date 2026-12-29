@@ -7,8 +7,8 @@
 #       grupo "kinety_env":  KINETY_API_URL y CLERK_PUBLISHABLE_KEY (secretas), los mismos valores que usa Android.
 # La firma es automática: el certificado y el perfil se crean o se bajan de Apple en cada build.
 #
-# Se dispara con cada push a la rama feat/ios-kmp o con "Start new build". No con main:
-# main publica en Google Play con GitHub Actions y no conviene gastar minutos de macOS en cada push.
+# Se dispara automáticamente con cada tag de release `v*` (creado por Release Please al hacer release en main)
+# o manualmente con "Start new build". Así Android (GitHub Actions) e iOS (Codemagic) compilan juntos solo en releases.
 
 workflows:
   ios-testflight:
@@ -33,11 +33,9 @@ workflows:
         - $HOME/.konan
     triggering:
       events:
-        - push
-      branch_patterns:
-        - pattern: feat/ios-kmp
-          include: true
-        - pattern: feat/unify-kmp-main
+        - tag
+      tag_patterns:
+        - pattern: 'v*'
           include: true
       cancel_previous_builds: true
     scripts:
@@ -54,7 +52,7 @@ workflows:
           /usr/libexec/PlistBuddy -c "Set :ClerkPublishableKey $CLERK_PUBLISHABLE_KEY" "$PLIST"
       - name: Versión de Android y número de build
         script: |
-          VERSION_NAME=$(grep '^VERSION_NAME=' version.properties | cut -d= -f2)
+          VERSION_NAME=$(grep '^VERSION_NAME=' version.properties | cut -d= -f2 | tr -d '[:space:]')
           cd iosApp
           sed -i '' "s/MARKETING_VERSION: \".*\"/MARKETING_VERSION: \"$VERSION_NAME\"/" project.yml
           sed -i '' "s/CURRENT_PROJECT_VERSION: \".*\"/CURRENT_PROJECT_VERSION: \"$BUILD_NUMBER\"/" project.yml
