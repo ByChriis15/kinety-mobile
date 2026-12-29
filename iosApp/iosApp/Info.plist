@@ -39,6 +39,15 @@
 	<!-- Solo HTTPS: evita la pregunta de cumplimiento de exportación en cada compilación. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+		<string>processing</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.seally.kinety.notifications.sync</string>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<!-- Compose Multiplatform: permite 120 Hz en pantallas ProMotion. -->

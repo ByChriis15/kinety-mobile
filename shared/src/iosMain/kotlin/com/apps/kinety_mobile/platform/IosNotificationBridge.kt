@@ -146,6 +146,14 @@ class IosNotificationBridge : PlatformNotificationBridge {
         return authorizedFlag.get()
     }
 
+    override fun scheduleBackgroundSync() {
+        onScheduleBackgroundSync?.invoke()
+    }
+
+    override fun cancelBackgroundSync() {
+        onCancelBackgroundSync?.invoke()
+    }
+
     private fun buildDeepLinkUrl(
         issueId: String?,
         ticketId: String?,
@@ -178,6 +186,8 @@ class IosNotificationBridge : PlatformNotificationBridge {
     companion object {
         private val authorizedFlag = AtomicBoolean(false)
         private var delegate: IosNotificationCenterDelegate? = null
+        var onScheduleBackgroundSync: (() -> Unit)? = null
+        var onCancelBackgroundSync: (() -> Unit)? = null
 
         fun setAuthorized(authorized: Boolean) {
             authorizedFlag.set(authorized)

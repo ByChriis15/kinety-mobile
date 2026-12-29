@@ -1,3 +1,4 @@
+import BackgroundTasks
 import SwiftUI
 import UIKit
 import WidgetKit
@@ -8,10 +9,16 @@ struct iOSApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
-        // Registra el motor WebRTC nativo (Metal + SwiftPM WebRTC) y la recarga del WidgetKit.
+        // Registra el motor WebRTC nativo (Metal + SwiftPM WebRTC), WidgetKit y el sync de notificaciones en background.
         IosRtcRegistry.shared.factory = SwiftWebRtcEngineFactory()
         IosWidgetSync.shared.onReloadTimelines = {
             WidgetCenter.shared.reloadAllTimelines()
+        }
+        IosNotificationBridge.companion.onScheduleBackgroundSync = {
+            BackgroundNotificationSync.schedule()
+        }
+        IosNotificationBridge.companion.onCancelBackgroundSync = {
+            BackgroundNotificationSync.cancel()
         }
     }
 
@@ -37,7 +44,70 @@ enum ShortcutRouter {
     }
 }
 
+/// Sincronización periódica de notificaciones en segundo plano con BGAppRefreshTask (sin Firebase).
+enum BackgroundNotificationSync {
+    static let taskIdentifier = "com.seally.kinety.notifications.sync"
+    private static let intervalSeconds: TimeInterval = 15 * 60
+
+    static func register() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: taskIdentifier, using: nil) { task in
+            guard let refreshTask = task as? BGAppRefreshTask else {
+                task.setTaskCompleted(success: false)
+                return
+            }
+            handle(refreshTask)
+        }
+    }
+
+    static func schedule() {
+        let request = BGAppRefreshTaskRequest(identifier: taskIdentifier)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: intervalSeconds)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
+    static func cancel() {
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskIdentifier)
+    }
+
+    private static func handle(_ task: BGAppRefreshTask) {
+        // Programa el siguiente ciclo antes de ejecutar este.
+        schedule()
+
+        var finished = false
+        let finish: (Bool) -> Void = { success in
+            guard !finished else { return }
+            finished = true
+            task.setTaskCompleted(success: success)
+        }
+
+        task.expirationHandler = {
+            finish(false)
+        }
+
+        let info = Bundle.main.infoDictionary ?? [:]
+        let apiUrl = info["KinetyApiUrl"] as? String ?? ""
+        let clerkKey = info["ClerkPublishableKey"] as? String ?? ""
+        let appVersion = info["CFBundleShortVersionString"] as? String ?? ""
+
+        MainViewControllerKt.syncNotificationsInBackground(
+            apiUrl: apiUrl,
+            clerkPublishableKey: clerkKey,
+            appVersion: appVersion
+        ) { success in
+            finish(success.boolValue)
+        }
+    }
+}
+
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        BackgroundNotificationSync.register()
+        return true
+    }
+
     func application(
         _ application: UIApplication,
         configurationForConnecting connectingSceneSession: UISceneSession,
@@ -61,5 +131,9 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
         completionHandler: @escaping (Bool) -> Void
     ) {
         completionHandler(ShortcutRouter.handle(shortcutItem))
+    }
+
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        BackgroundNotificationSync.schedule()
     }
 }
