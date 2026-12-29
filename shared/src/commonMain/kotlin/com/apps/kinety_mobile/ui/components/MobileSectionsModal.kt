@@ -30,12 +30,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ChevronLeft
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CastConnected
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.Folder
@@ -61,7 +58,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.apps.kinety_mobile.data.model.Workspace
 import com.apps.kinety_mobile.ui.navigation.Screen
 import com.apps.kinety_mobile.ui.theme.InboxBadgeBlue
@@ -101,10 +97,6 @@ fun MobileSectionsModal(
             onDismiss = { confirmLogout = false }
         )
     }
-    val currentIndex = remember(workspaces, activeWorkspace) {
-        workspaces.indexOfFirst { it.id == activeWorkspace?.id }.coerceAtLeast(0)
-    }
-
     Box(modifier = Modifier.fillMaxSize()) {
         // Backdrop scrim
         AnimatedVisibility(
@@ -182,26 +174,14 @@ fun MobileSectionsModal(
                         Spacer(modifier = Modifier.width(10.dp))
 
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = activeWorkspace?.name ?: "Kinety Workspace",
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                if (workspaces.size > 1) {
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "${currentIndex + 1}/${workspaces.size}",
-                                        fontFamily = KinetyMono,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
+                            Text(
+                                text = activeWorkspace?.name ?: "Kinety Workspace",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             Text(
                                 text = (activeWorkspace?.plan ?: "workspace").uppercase(),
                                 style = MaterialTheme.typography.labelMedium,
@@ -214,30 +194,7 @@ fun MobileSectionsModal(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        if (workspaces.size > 1) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-                            ) {
-                                SmallIconBtn(Icons.Outlined.ChevronLeft, "Anterior") {
-                                    val prev = (currentIndex - 1 + workspaces.size) % workspaces.size
-                                    onSwitchWorkspace(workspaces[prev].id)
-                                }
-                                SmallIconBtn(Icons.Outlined.ChevronRight, "Siguiente") {
-                                    val next = (currentIndex + 1) % workspaces.size
-                                    onSwitchWorkspace(workspaces[next].id)
-                                }
-                            }
-                        }
-
-                        SmallIconBtn(Icons.Outlined.Add, "Crear workspace") {
-                            onDismiss()
-                            onCreateWorkspace()
-                        }
-
-                        SmallIconBtn(Icons.Outlined.Tune, "Ajustes") {
+                        SmallIconBtn(Icons.Outlined.Tune, "Configuración") {
                             onDismiss()
                             onNavigate(Screen.Settings.route)
                         }
@@ -326,16 +283,6 @@ fun MobileSectionsModal(
                         }
                     )
 
-                    SectionMenuItem(
-                        icon = Icons.Outlined.AutoAwesome,
-                        label = "Carion AI",
-                        isActive = false,
-                        onClick = {
-                            onDismiss()
-                            onOpenCarion()
-                        }
-                    )
-
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 4.dp),
                         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
@@ -343,7 +290,7 @@ fun MobileSectionsModal(
 
                     SectionMenuItem(
                         icon = Icons.Outlined.Settings,
-                        label = "Ajustes y Temas",
+                        label = "Configuración",
                         isActive = currentRoute == Screen.Settings.route,
                         onClick = {
                             onDismiss()

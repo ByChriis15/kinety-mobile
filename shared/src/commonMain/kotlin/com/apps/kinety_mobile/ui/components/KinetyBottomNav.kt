@@ -1,13 +1,6 @@
 package com.apps.kinety_mobile.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,7 +19,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import com.apps.kinety_mobile.ui.theme.KinetyElevation
 import com.apps.kinety_mobile.ui.theme.KinetyMotion
-import com.apps.kinety_mobile.ui.theme.LocalReduceMotion
 import com.apps.kinety_mobile.ui.theme.rememberKinetyHaptics
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,13 +45,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -314,39 +302,6 @@ fun CarionFloatingBubble(
     val onPrimary = MaterialTheme.colorScheme.onPrimary
     val extra = LocalKinetyColors.current
 
-    val reduceMotion = LocalReduceMotion.current
-    val transition = rememberInfiniteTransition(label = "carionBubble")
-    val outerRotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (agentBusy) 4000 else 20000, easing = LinearEasing)
-        ),
-        label = "orbit1"
-    )
-    val pulseScale by transition.animateFloat(
-        initialValue = 0.96f,
-        targetValue = when {
-            reduceMotion -> 0.96f
-            agentBusy -> 1.10f
-            else -> 1.02f
-        },
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (agentBusy) 900 else 2400),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse"
-    )
-    val bobOffset by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = if (reduceMotion) 0f else -1.6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2000),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "bob"
-    )
-
     Box(
         modifier = modifier
             .size(62.dp)
@@ -361,27 +316,10 @@ fun CarionFloatingBubble(
             },
         contentAlignment = Alignment.Center
     ) {
-        // Outer dashed celestial ring
-        Canvas(
-            modifier = Modifier
-                .size(62.dp)
-                .scale(pulseScale)
-                .rotate(if (reduceMotion) 0f else outerRotation)
-        ) {
-            drawCircle(
-                color = primary.copy(alpha = 0.28f),
-                style = Stroke(
-                    width = 1.2.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-                )
-            )
-        }
-
         // Glow bloom
         Box(
             modifier = Modifier
                 .size(56.dp)
-                .scale(pulseScale)
                 .clip(CircleShape)
                 .background(extra.accentGlow.copy(alpha = 0.45f))
         )
@@ -418,9 +356,7 @@ fun CarionFloatingBubble(
             KinetyFoxLogo(
                 linesColor = onPrimary,
                 facetsColor = onPrimary.copy(alpha = 0.72f),
-                modifier = Modifier
-                    .size(34.dp)
-                    .offset(y = bobOffset.dp)
+                modifier = Modifier.size(34.dp)
             )
 
             if (agentBusy || hasPendingAction) {
