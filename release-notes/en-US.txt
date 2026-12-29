@@ -1,5 +1,6 @@
-What's new in Kinety 1.4.1:
-• Critical startup stability fix for release builds (Room/R8).
-• New Goals tab with progress tracking, CRUD dialog, and goal filtering on issues.
-• @mention autocomplete and highlighting in issues and comments.
-• Workspace creation, invitation banners, native device notifications, and issue deep links.
+What's new in Kinety 1.5.0:
+• Refreshed design with new typography, transitions, haptics, and a floating bottom bar.
+• Support for tickets from connected apps with clearer notifications.
+• New home screen widget, app shortcuts, deep links, and quick sharing.
+• Improved Feed, Projects, Settings, and Carion drawer navigation.
+• Stronger offline sync stability for projects and pending issues.

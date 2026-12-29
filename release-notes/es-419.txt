@@ -1,5 +1,6 @@
-Novedades en Kinety 1.4.1:
-• Corrección crítica de estabilidad al iniciar la app en compilaciones de producción (Room/R8).
-• Nueva pestaña de Metas (Goals) con seguimiento de progreso y filtro por meta en issues.
-• Autocompletado y resaltado de @menciones en issues y comentarios.
-• Creación e invitaciones de workspaces, notificaciones nativas y deep links directos a issues.
+Novedades en Kinety 1.5.0:
+• Diseño renovado con nuevas fuentes, transiciones, respuestas hápticas y barra flotante.
+• Soporte para tickets de apps conectadas y notificaciones más claras.
+• Nuevo widget de pantalla de inicio, accesos directos, deep links y opción para compartir.
+• Mejoras en Feed, Proyectos, Ajustes y la navegación con Carion.
+• Mayor estabilidad en la sincronización de proyectos e issues offline.
