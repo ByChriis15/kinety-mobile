@@ -39,6 +39,11 @@
 	<!-- Solo HTTPS: evita la pregunta de cumplimiento de exportación en cada compilación. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<!-- Requeridos por App Store Connect al enlazar WebRTC (revisión en vivo). -->
+	<key>NSCameraUsageDescription</key>
+	<string>Kinety usa la cámara durante las sesiones de revisión en vivo.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Kinety usa el micrófono durante las sesiones de revisión en vivo.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
