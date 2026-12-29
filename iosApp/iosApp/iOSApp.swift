@@ -85,8 +85,11 @@ enum BackgroundNotificationSync {
         }
 
         let info = Bundle.main.infoDictionary ?? [:]
-        let apiUrl = info["KinetyApiUrl"] as? String ?? ""
-        let clerkKey = info["ClerkPublishableKey"] as? String ?? ""
+        let env = ProcessInfo.processInfo.environment
+        let plistApiUrl = (info["KinetyApiUrl"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let plistClerkKey = (info["ClerkPublishableKey"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let apiUrl = plistApiUrl.isEmpty ? (env["KINETY_API_URL"] ?? "") : plistApiUrl
+        let clerkKey = plistClerkKey.isEmpty ? (env["CLERK_PUBLISHABLE_KEY"] ?? "") : plistClerkKey
         let appVersion = info["CFBundleShortVersionString"] as? String ?? ""
 
         MainViewControllerKt.syncNotificationsInBackground(

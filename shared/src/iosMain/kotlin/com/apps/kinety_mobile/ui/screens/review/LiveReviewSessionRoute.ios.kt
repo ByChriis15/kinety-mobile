@@ -505,7 +505,7 @@ private class IosLiveReviewSessionViewModel(
 
     override fun onCleared() {
         streamJob?.cancel()
-        rtcEngine?.release()
+        rtcEngine?.dispose()
         super.onCleared()
     }
 }
@@ -733,7 +733,7 @@ actual fun LiveReviewSessionRoute(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = item.severity.displayName.uppercase(),
+                                        text = item.severity.label.uppercase(),
                                         fontFamily = KinetyMono,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary
@@ -859,7 +859,7 @@ private fun IosFindingDialog(
                                 .clickable { severity = sev }
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                         ) {
-                            Text(sev.displayName, style = MaterialTheme.typography.labelMedium)
+                            Text(sev.label, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -880,6 +880,7 @@ private fun IosFindingDialog(
 }
 
 private fun rtcStateLabel(state: RtcConnectionState): String = when (state) {
+    RtcConnectionState.IDLE -> "En espera"
     RtcConnectionState.WAITING_HOST -> "Esperando host"
     RtcConnectionState.CONNECTING -> "Conectando…"
     RtcConnectionState.CONNECTED -> "En vivo"
