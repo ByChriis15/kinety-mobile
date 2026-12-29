@@ -2,6 +2,7 @@ package com.apps.kinety_mobile.ui.screens.projects
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,17 +24,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.PostAdd
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -51,8 +51,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,9 +69,9 @@ import com.apps.kinety_mobile.ui.components.KinetyErrorState
 import com.apps.kinety_mobile.ui.components.KinetyIllustration
 import com.apps.kinety_mobile.ui.components.KinetyOfflineBanner
 import com.apps.kinety_mobile.ui.components.KinetySnackbarHost
+import com.apps.kinety_mobile.ui.components.ProjectIcon
 import com.apps.kinety_mobile.ui.components.SkeletonList
 import com.apps.kinety_mobile.ui.components.UpdatedAgoLabel
-import com.apps.kinety_mobile.ui.components.WorkspaceBadgePill
 import com.apps.kinety_mobile.ui.components.floatingBarBottomPadding
 import com.apps.kinety_mobile.ui.components.kinetyClickable
 import com.apps.kinety_mobile.ui.components.parseHexColorOrDefault
@@ -99,6 +101,7 @@ fun ProjectsRoute(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
         onSync = viewModel::syncProjects,
+        onSwitchWorkspace = viewModel::switchWorkspace,
         onCreateProject = viewModel::createProject,
         onProjectClick = onProjectClick,
         onCreateIssueInProject = onCreateIssueInProject
@@ -111,6 +114,7 @@ fun ProjectsScreen(
     uiState: ProjectsUiState,
     snackbarHostState: SnackbarHostState,
     onSync: () -> Unit,
+    onSwitchWorkspace: (String) -> Unit,
     onCreateProject: (name: String, key: String, description: String) -> Unit,
     onProjectClick: (String) -> Unit,
     onCreateIssueInProject: (String) -> Unit = {}
@@ -130,40 +134,116 @@ fun ProjectsScreen(
             ) {
                 KinetyOfflineBanner(isOffline = uiState.isOffline, lastUpdatedMillis = uiState.lastUpdatedMillis)
 
+                // Header: nombre del workspace + selector si hay más de uno (igual que en Mi trabajo)
+                var workspaceMenuExpanded by remember { mutableStateOf(false) }
+                val hasMultipleWorkspaces = uiState.workspaces.size > 1
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = KinetySpacing.screen, end = KinetySpacing.sm, top = KinetySpacing.md),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        WorkspaceBadgePill(name = uiState.activeWorkspace?.name ?: "Workspace")
-                        Spacer(Modifier.height(KinetySpacing.xs))
-                        Text(
-                            text = "Proyectos",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                    }
-                    IconButton(onClick = onSync, modifier = Modifier.size(KinetySpacing.touchTarget)) {
-                        Icon(
-                            Icons.Outlined.Sync,
-                            contentDescription = "Actualizar proyectos",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(KinetyRadius.sm))
+                                .then(
+                                    if (hasMultipleWorkspaces) {
+                                        Modifier.clickable(role = Role.DropdownList) {
+                                            workspaceMenuExpanded = true
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = uiState.activeWorkspace?.name ?: "Kinety",
+                                style = MaterialTheme.typography.headlineMedium,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .semantics { heading() },
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (hasMultipleWorkspaces) {
+                                Icon(
+                                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                                    contentDescription = "Cambiar workspace",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+
+                        if (hasMultipleWorkspaces) {
+                            DropdownMenu(
+                                expanded = workspaceMenuExpanded,
+                                onDismissRequest = { workspaceMenuExpanded = false },
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(KinetyRadius.md)
+                            ) {
+                                uiState.workspaces.forEach { workspace ->
+                                    val isSelected = workspace.id == uiState.activeWorkspace?.id
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = workspace.name,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (isSelected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        trailingIcon = if (isSelected) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Check,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                        onClick = {
+                                            workspaceMenuExpanded = false
+                                            onSwitchWorkspace(workspace.id)
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = KinetySpacing.screen, vertical = KinetySpacing.sm),
+                        .padding(horizontal = KinetySpacing.screen, vertical = KinetySpacing.xs),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(Modifier.weight(1f)) { UpdatedAgoLabel(uiState.lastUpdatedMillis) }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Proyectos",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        UpdatedAgoLabel(uiState.lastUpdatedMillis)
+                    }
                     Button(
                         onClick = { showAddDialog = true },
                         shape = KinetyRadius.pill,
@@ -171,7 +251,7 @@ fun ProjectsScreen(
                     ) {
                         Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(KinetySpacing.sm))
-                        Text("Nuevo proyecto", style = MaterialTheme.typography.labelLarge)
+                        Text("Nuevo", style = MaterialTheme.typography.labelLarge)
                     }
                 }
 
@@ -327,7 +407,7 @@ private fun ProjectListCard(
                         .border(1.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Outlined.Folder, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
+                    ProjectIcon(icon = project.icon, tint = accent, size = 21.dp)
                 }
                 Spacer(Modifier.width(KinetySpacing.md))
                 Column(modifier = Modifier.weight(1f)) {

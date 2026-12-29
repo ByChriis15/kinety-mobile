@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 data class ProjectsUiState(
     val projects: List<Project> = emptyList(),
     val activeWorkspace: Workspace? = null,
+    val workspaces: List<Workspace> = emptyList(),
     val totalIssues: Int = 0,
     val totalDone: Int = 0,
     val overallProgress: Float = 0f,
@@ -49,15 +50,17 @@ class ProjectsViewModel(
     val uiState: StateFlow<ProjectsUiState> = combine(
         repository.projectsFlow,
         repository.activeWorkspaceFlow,
+        repository.workspacesFlow,
         meta,
         repository.isSyncingFlow
-    ) { projects, activeWorkspace, m, syncing ->
+    ) { projects, activeWorkspace, workspaces, m, syncing ->
         val totalIssues = projects.sumOf { it.issueCount }
         val totalDone = projects.sumOf { it.doneCount }
         val progress = if (totalIssues > 0) totalDone.toFloat() / totalIssues.toFloat() else 0f
         ProjectsUiState(
             projects = projects,
             activeWorkspace = activeWorkspace,
+            workspaces = workspaces,
             totalIssues = totalIssues,
             totalDone = totalDone,
             overallProgress = progress,
@@ -84,6 +87,12 @@ class ProjectsViewModel(
 
     fun syncProjects() {
         viewModelScope.launch { sync(announce = true) }
+    }
+
+    fun switchWorkspace(workspaceId: String) {
+        viewModelScope.launch {
+            repository.switchWorkspace(workspaceId)
+        }
     }
 
     private suspend fun sync(announce: Boolean) {

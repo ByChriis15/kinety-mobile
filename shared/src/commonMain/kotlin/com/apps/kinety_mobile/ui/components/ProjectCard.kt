@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -72,11 +71,10 @@ fun ProjectCard(
                             .border(1.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Folder,
-                            contentDescription = null,
+                        ProjectIcon(
+                            icon = project.icon,
                             tint = accent,
-                            modifier = Modifier.size(21.dp)
+                            size = 21.dp
                         )
                     }
 
