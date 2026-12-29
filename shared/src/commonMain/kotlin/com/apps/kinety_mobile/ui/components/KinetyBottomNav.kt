@@ -70,10 +70,29 @@ import com.apps.kinety_mobile.ui.theme.LocalKinetyColors
 import com.apps.kinety_mobile.ui.theme.StatusBusyAmber
 
 /**
+ * Bottom Navbar adaptado por plataforma:
+ * - Android y demás plataformas: cápsula flotante micro-skeuomorphic ([KinetyDefaultBottomNav]).
+ * - iOS: `UITabBar` nativo de UIKit con Liquid Glass (iOS 26+) / material translúcido nativo.
+ */
+@Composable
+expect fun KinetyBottomNav(
+    currentRoute: String,
+    unreadCount: Int,
+    myIssuesCount: Int,
+    isSectionsOpen: Boolean,
+    agentBusy: Boolean,
+    hasPendingAgentAction: Boolean,
+    onNavigate: (String) -> Unit,
+    onToggleSections: () -> Unit,
+    onCarionClick: () -> Unit,
+    modifier: Modifier = Modifier
+)
+
+/**
  * Dual Floating Micro-Skeuomorphic Bottom Navbar matching Kinety Web's MobileFloatingNavbar + CarionBubble.
  */
 @Composable
-fun KinetyBottomNav(
+internal fun KinetyDefaultBottomNav(
     currentRoute: String,
     unreadCount: Int,
     myIssuesCount: Int,
@@ -181,7 +200,7 @@ fun KinetyBottomNav(
 }
 
 /** Secciones que viven dentro de «Más»: la pestaña queda marcada mientras estás en una de ellas. */
-private val MoreRoutes = setOf(Screen.Settings.route, Screen.RemoteReview.route, Screen.Tickets.route)
+internal val MoreRoutes = setOf(Screen.Settings.route, Screen.RemoteReview.route, Screen.Tickets.route)
 
 @Composable
 private fun CapsuleNavButton(

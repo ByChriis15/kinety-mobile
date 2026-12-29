@@ -48,7 +48,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Check
@@ -67,6 +67,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -238,64 +240,12 @@ fun CarionDrawer(
 
                     Spacer(modifier = Modifier.width(10.dp))
 
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Carion AI",
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            // Safe / Auto mode toggle chip
-                            val modeColor = if (agentAutoMode) StatusBusyAmber else StatusOnlineEmerald
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(modeColor.copy(alpha = 0.16f))
-                                    .border(1.dp, modeColor.copy(alpha = 0.45f), RoundedCornerShape(50))
-                                    .clickable(enabled = !agentBusy, onClick = onToggleAutoMode)
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = if (agentAutoMode) Icons.Outlined.Bolt else Icons.Outlined.Shield,
-                                    contentDescription = null,
-                                    tint = modeColor,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(
-                                    text = if (agentAutoMode) "AUTO" else "SEGURO",
-                                    fontFamily = KinetyMono,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = modeColor
-                                )
-                            }
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            val dotColor = when {
-                                agentBusy -> StatusBusyAmber
-                                hasPendingAction -> MaterialTheme.colorScheme.primary
-                                else -> StatusOnlineEmerald
-                            }
-                            val statusText = when {
-                                agentBusy -> "Carion pensando…"
-                                hasPendingAction -> "Esperando tu confirmación"
-                                else -> "Listo • ${activeWorkspaceName ?: "Workspace"}"
-                            }
-                            Box(modifier = Modifier.size(6.5.dp).clip(CircleShape).background(dotColor))
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = statusText,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                    Text(
+                        text = "Carion AI",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -309,18 +259,10 @@ fun CarionDrawer(
                     }
                     IconButton(onClick = onNewChat) {
                         Icon(
-                            imageVector = Icons.Outlined.AddComment,
+                            imageVector = Icons.Outlined.Add,
                             contentDescription = "Nuevo chat",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "Cerrar",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -609,33 +551,66 @@ fun CarionDrawer(
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
-                    onClick = { showSkillsSheet = !showSkillsSheet },
-                    enabled = !agentBusy,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .semantics { contentDescription = "Habilidades de Carion" }
-                ) {
-                    Text(
-                        text = "/",
-                        fontFamily = KinetyMono,
-                        fontWeight = FontWeight.ExtraBold,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = if (showSlashMenu) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                var showAttachMenu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(
+                        onClick = { showAttachMenu = true },
+                        enabled = !agentBusy,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .semantics { contentDescription = "Más opciones" }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = "Agregar",
+                            tint = if (showSlashMenu || attachedImagesCount > 0) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
 
-                IconButton(
-                    onClick = pickImage,
-                    enabled = !agentBusy && attachedImagesCount < 3,
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Image,
-                        contentDescription = "Adjuntar imagen",
-                        tint = if (attachedImagesCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    DropdownMenu(
+                        expanded = showAttachMenu,
+                        onDismissRequest = { showAttachMenu = false },
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Comandos (/)", style = MaterialTheme.typography.bodyMedium) },
+                            leadingIcon = {
+                                Text(
+                                    text = "/",
+                                    fontFamily = KinetyMono,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            },
+                            onClick = {
+                                showAttachMenu = false
+                                showSkillsSheet = !showSkillsSheet
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Adjuntar imagen", style = MaterialTheme.typography.bodyMedium) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Image,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            enabled = !agentBusy && attachedImagesCount < 3,
+                            onClick = {
+                                showAttachMenu = false
+                                pickImage()
+                            }
+                        )
+                    }
                 }
 
                 OutlinedTextField(
