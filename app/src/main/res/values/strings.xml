@@ -1,3 +1,14 @@
 <resources>
     <string name="app_name">Kinety Mobile</string>
+
+    <!-- Atajos del ícono (pulsación larga) -->
+    <string name="shortcut_new_issue_short">Nueva issue</string>
+    <string name="shortcut_new_issue_long">Crear una nueva issue</string>
+    <string name="shortcut_carion_short">Preguntar a Carion</string>
+    <string name="shortcut_carion_long">Preguntar a Carion</string>
+    <string name="shortcut_inbox_short">Inbox</string>
+    <string name="shortcut_inbox_long">Abrir el Inbox</string>
+
+    <!-- Widget «Mis issues» -->
+    <string name="widget_my_issues_description">Tus issues activas, a un toque</string>
 </resources>

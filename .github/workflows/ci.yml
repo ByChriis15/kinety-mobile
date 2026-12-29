@@ -41,4 +41,4 @@ jobs:
       - name: Ejecutar tests unitarios y compilar Debug
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleDebug --stacktrace
+          ./gradlew testDebugUnitTest :shared:testAndroidHostTest assembleDebug --stacktrace

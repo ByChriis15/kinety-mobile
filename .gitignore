@@ -20,3 +20,8 @@ keystore.properties
 .kotlin/
 play-service-account.json
 tools/play-console/node_modules/
+
+# iOS: el proyecto de Xcode lo genera XcodeGen (iosApp/project.yml)
+iosApp/*.xcodeproj
+iosApp/build/
+shared/build/

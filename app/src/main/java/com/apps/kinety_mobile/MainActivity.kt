@@ -1,65 +1,18 @@
 package com.apps.kinety_mobile
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.apps.kinety_mobile.notifications.KinetyNotificationHelper
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-
-data class PendingOAuthState(
-    val signInId: String,
-    val clientToken: String
-)
-
-data class PendingDeepLink(
-    val issueId: String? = null,
-    val openInbox: Boolean = false,
-    val notificationId: String? = null
-)
-
-/**
- * Process-scoped holder so OAuth state & callback URI are never lost while Chrome is in foreground.
- */
-object OAuthCallbackBus {
-    var pendingOAuth: PendingOAuthState? = null
-
-    private val _callbackUri = MutableStateFlow<Uri?>(null)
-    val callbackUri: StateFlow<Uri?> = _callbackUri.asStateFlow()
-
-    fun emit(uri: Uri) {
-        _callbackUri.value = uri
-    }
-
-    fun consume() {
-        _callbackUri.value = null
-    }
-}
-
-/**
- * Process-scoped holder for notification taps and kinety:// deep links.
- */
-object DeepLinkBus {
-    private val _pending = MutableStateFlow<PendingDeepLink?>(null)
-    val pending: StateFlow<PendingDeepLink?> = _pending.asStateFlow()
-
-    fun emit(link: PendingDeepLink) {
-        _pending.value = link
-    }
-
-    fun consume() {
-        _pending.value = null
-    }
-}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        handleIncomingIntent(intent)
+        handleOAuthIntent(intent)
+        // Al recrear la actividad (rotación, tema) el intent original sigue ahí: no se vuelve a abrir el enlace.
+        if (savedInstanceState == null) handleDeepLinkIntent(intent)
         enableEdgeToEdge()
         setContent {
             KinetyApp()
@@ -69,41 +22,32 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIncomingIntent(intent)
+        handleOAuthIntent(intent)
+        handleDeepLinkIntent(intent)
     }
 
-    private fun handleIncomingIntent(intent: Intent?) {
+    private fun handleOAuthIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme == OAuthCallbackBus.CALLBACK_SCHEME && data.host == OAuthCallbackBus.CALLBACK_HOST) {
+            OAuthCallbackBus.emit(data.toString())
+        }
+    }
+
+    /** Atajos del ícono, enlaces `kinety://app/...`, notificaciones y enlaces web de kinety.app. */
+    private fun handleDeepLinkIntent(intent: Intent?) {
         if (intent == null) return
         val data = intent.data
-        if (data != null && data.scheme == "kinety") {
-            when (data.host) {
-                "oauth-callback" -> {
-                    OAuthCallbackBus.emit(data)
-                    return
-                }
-                "issue" -> {
-                    val issueId = data.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() }
-                    val notifId = intent.getStringExtra(KinetyNotificationHelper.EXTRA_NOTIFICATION_ID)
-                    if (issueId != null) {
-                        DeepLinkBus.emit(PendingDeepLink(issueId = issueId, notificationId = notifId))
-                        return
-                    }
-                }
-                "inbox" -> {
-                    val notifId = intent.getStringExtra(KinetyNotificationHelper.EXTRA_NOTIFICATION_ID)
-                    DeepLinkBus.emit(PendingDeepLink(openInbox = true, notificationId = notifId))
-                    return
-                }
-            }
+        if (data != null && DeepLinkBus.emit(data.toString())) {
+            return
         }
-
-        val extraIssueId = intent.getStringExtra(KinetyNotificationHelper.EXTRA_ISSUE_ID)
-        val extraOpenInbox = intent.getBooleanExtra(KinetyNotificationHelper.EXTRA_OPEN_INBOX, false)
         val notifId = intent.getStringExtra(KinetyNotificationHelper.EXTRA_NOTIFICATION_ID)
-        if (!extraIssueId.isNullOrBlank()) {
-            DeepLinkBus.emit(PendingDeepLink(issueId = extraIssueId, notificationId = notifId))
-        } else if (extraOpenInbox) {
-            DeepLinkBus.emit(PendingDeepLink(openInbox = true, notificationId = notifId))
+        val issueId = intent.getStringExtra(KinetyNotificationHelper.EXTRA_ISSUE_ID)
+        val ticketId = intent.getStringExtra(KinetyNotificationHelper.EXTRA_TICKET_ID)
+        val openInbox = intent.getBooleanExtra(KinetyNotificationHelper.EXTRA_OPEN_INBOX, false)
+        when {
+            !issueId.isNullOrBlank() -> DeepLinkBus.emit(DeepLink.Issue(issueId, notifId))
+            !ticketId.isNullOrBlank() -> DeepLinkBus.emit(DeepLink.Ticket(ticketId, notifId))
+            openInbox -> DeepLinkBus.emit(DeepLink.Inbox(notifId))
         }
     }
 }

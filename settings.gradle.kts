@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Kinety_Mobile"
 include(":app")
+include(":shared")

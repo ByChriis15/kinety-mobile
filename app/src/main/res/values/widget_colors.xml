@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Colores del widget «Mis issues»: tema Merlot Noir de la app. -->
+    <color name="widget_background">#FF1D1715</color>
+    <color name="widget_row">#FF271D1B</color>
+    <color name="widget_text">#FFF5ECE7</color>
+    <color name="widget_text_muted">#FFBDAEA7</color>
+    <color name="widget_primary">#FFA33C59</color>
+</resources>

@@ -20,7 +20,27 @@ import androidx.work.WorkManager
 import com.apps.kinety_mobile.MainActivity
 import com.apps.kinety_mobile.R
 import com.apps.kinety_mobile.data.model.KinetyNotification
+import com.apps.kinety_mobile.platform.PlatformNotificationBridge
 import java.util.concurrent.TimeUnit
+
+class AndroidNotificationBridge(context: Context) : PlatformNotificationBridge {
+    private val appContext = context.applicationContext
+
+    override fun shouldPushAlert(notification: KinetyNotification): Boolean =
+        KinetyNotificationHelper.shouldPushAlert(notification)
+
+    override fun showNotification(notification: KinetyNotification): Boolean =
+        KinetyNotificationHelper.showNotification(appContext, notification)
+
+    override fun showTestNotification(): Boolean =
+        KinetyNotificationHelper.showTestNotification(appContext)
+
+    override fun scheduleBackgroundSync() =
+        KinetyNotificationHelper.scheduleBackgroundSync(appContext)
+
+    override fun cancelBackgroundSync() =
+        KinetyNotificationHelper.cancelBackgroundSync(appContext)
+}
 
 object KinetyNotificationHelper {
 
@@ -29,6 +49,7 @@ object KinetyNotificationHelper {
     const val CHANNEL_GENERAL = "kinety_general"
 
     const val EXTRA_ISSUE_ID = "kinety_extra_issue_id"
+    const val EXTRA_TICKET_ID = "kinety_extra_ticket_id"
     const val EXTRA_OPEN_INBOX = "kinety_extra_open_inbox"
     const val EXTRA_NOTIFICATION_ID = "kinety_extra_notification_id"
 
@@ -107,6 +128,7 @@ object KinetyNotificationHelper {
         val intent = buildDeepLinkIntent(
             context = context,
             issueId = notification.issueId,
+            ticketId = notification.ticketId,
             notificationId = notification.id
         )
 
@@ -195,17 +217,21 @@ object KinetyNotificationHelper {
     private fun buildDeepLinkIntent(
         context: Context,
         issueId: String?,
+        ticketId: String?,
         notificationId: String?
     ): Intent {
-        val uri = if (!issueId.isNullOrBlank()) {
-            Uri.parse("kinety://issue/$issueId")
-        } else {
-            Uri.parse("kinety://inbox")
+        val query = if (!notificationId.isNullOrBlank()) "?notificationId=${Uri.encode(notificationId)}" else ""
+        val uri = when {
+            !issueId.isNullOrBlank() -> Uri.parse("kinety://app/issue/${Uri.encode(issueId)}$query")
+            !ticketId.isNullOrBlank() -> Uri.parse("kinety://app/ticket/${Uri.encode(ticketId)}$query")
+            else -> Uri.parse("kinety://app/inbox$query")
         }
         return Intent(Intent.ACTION_VIEW, uri, context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             if (!issueId.isNullOrBlank()) {
                 putExtra(EXTRA_ISSUE_ID, issueId)
+            } else if (!ticketId.isNullOrBlank()) {
+                putExtra(EXTRA_TICKET_ID, ticketId)
             } else {
                 putExtra(EXTRA_OPEN_INBOX, true)
             }
