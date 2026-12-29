@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,7 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.UIKitView
@@ -24,12 +22,20 @@ import com.apps.kinety_mobile.ui.navigation.Screen
 import com.apps.kinety_mobile.ui.theme.InboxBadgeBlue
 import com.apps.kinety_mobile.ui.theme.rememberKinetyHaptics
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.readValue
+import kotlinx.cinterop.useContents
+import platform.CoreGraphics.CGRectMake
+import platform.CoreGraphics.CGRectZero
+import platform.CoreGraphics.CGSizeMake
+import platform.Foundation.NSProcessInfo
 import platform.UIKit.UIColor
 import platform.UIKit.UIImage
 import platform.UIKit.UITabBar
 import platform.UIKit.UITabBarAppearance
 import platform.UIKit.UITabBarDelegateProtocol
 import platform.UIKit.UITabBarItem
+import platform.UIKit.UITabBarItemPositioning
+import platform.UIKit.UIView
 import platform.darwin.NSObject
 
 private const val TAG_INBOX = 0L
@@ -50,11 +56,53 @@ private fun Int.toBadgeString(): String? = when {
     else -> toString()
 }
 
+@OptIn(ExperimentalForeignApi::class)
+private fun isIos26OrNewer(): Boolean =
+    NSProcessInfo.processInfo.operatingSystemVersion.useContents { majorVersion >= 26L }
+
 private class KinetyTabBarDelegate(
     private val onSelectTag: (Long) -> Unit
 ) : NSObject(), UITabBarDelegateProtocol {
     override fun tabBar(tabBar: UITabBar, didSelectItem: UITabBarItem) {
         onSelectTag(didSelectItem.tag)
+    }
+}
+
+/**
+ * Contenedor transparente que centra verticalmente el [UITabBar] para que quede alineado
+ * con [CarionFloatingBubble] y evita que UIKit aplique recortes o márgenes de safe-area
+ * que compriman la cápsula Liquid Glass en iOS 26+.
+ */
+@OptIn(ExperimentalForeignApi::class)
+private class TabBarContainerView(
+    val tabBar: UITabBar,
+    private val isLiquidGlass: Boolean
+) : UIView(frame = CGRectZero.readValue()) {
+    init {
+        backgroundColor = UIColor.clearColor
+        clipsToBounds = false
+        insetsLayoutMarginsFromSafeArea = false
+        addSubview(tabBar)
+    }
+
+    override fun layoutSubviews() {
+        super.layoutSubviews()
+        val width = bounds.useContents { size.width }
+        val height = bounds.useContents { size.height }
+        if (width <= 0.0 || height <= 0.0) return
+
+        val targetHeight = if (isLiquidGlass) {
+            tabBar.sizeThatFits(CGSizeMake(width, height))
+                .useContents { this.height }
+                .coerceIn(64.0, height)
+        } else {
+            62.0.coerceAtMost(height)
+        }
+        val y = ((height - targetHeight) / 2.0).coerceAtLeast(0.0)
+        tabBar.setFrame(CGRectMake(0.0, y, width, targetHeight))
+        if (!isLiquidGlass) {
+            tabBar.layer.cornerRadius = targetHeight / 2.0
+        }
     }
 }
 
@@ -124,32 +172,49 @@ actual fun KinetyBottomNav(
         )
     }
 
+    val isLiquidGlass = remember { isIos26OrNewer() }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // UITabBar nativo de iOS: en iOS 26+ adopta Liquid Glass automáticamente;
-        // en versiones anteriores renderiza el material translúcido nativo de UIKit.
+        // UITabBar nativo de iOS: en iOS 26+ adopta Liquid Glass automáticamente sin fondo
+        // ni recorte extra; en versiones anteriores renderiza la cápsula translúcida nativa.
         UIKitView(
             factory = {
-                UITabBar().apply {
+                val tabBar = UITabBar().apply {
                     this.delegate = delegate
                     this.items = tabItems
                     this.translucent = true
+                    this.insetsLayoutMarginsFromSafeArea = false
+                    this.preservesSuperviewLayoutMargins = false
+                    this.itemPositioning = UITabBarItemPositioning.UITabBarItemPositioningFill
+
                     val appearance = UITabBarAppearance().apply {
-                        configureWithDefaultBackground()
+                        if (isLiquidGlass) {
+                            configureWithTransparentBackground()
+                        } else {
+                            configureWithDefaultBackground()
+                        }
                     }
                     this.standardAppearance = appearance
                     this.scrollEdgeAppearance = appearance
-                    this.clipsToBounds = true
-                    this.layer.cornerRadius = 31.0
+
+                    if (isLiquidGlass) {
+                        this.clipsToBounds = false
+                    } else {
+                        this.clipsToBounds = true
+                        this.layer.cornerRadius = 31.0
+                    }
                 }
+                TabBarContainerView(tabBar = tabBar, isLiquidGlass = isLiquidGlass)
             },
-            update = { tabBar ->
+            update = { container ->
+                val tabBar = container.tabBar
                 tabBar.tintColor = primaryColor.toUIColor()
                 tabBar.unselectedItemTintColor = unselectedColor.toUIColor()
 
@@ -165,8 +230,7 @@ actual fun KinetyBottomNav(
             },
             modifier = Modifier
                 .weight(1f)
-                .height(62.dp)
-                .clip(CircleShape)
+                .height(68.dp)
         )
 
         Spacer(modifier = Modifier.width(12.dp))
