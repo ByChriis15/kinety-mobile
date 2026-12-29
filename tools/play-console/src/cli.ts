@@ -415,6 +415,29 @@ async function cmdPromote(
   const toTrack = getStringFlag(flags, "to", true)!;
   const status = getStringFlag(flags, "status") ?? "completed";
   const fractionStr = getStringFlag(flags, "fraction");
+  const notesJsonPath = getStringFlag(flags, "notes-json");
+
+  let customReleaseNotes: androidpublisher_v3.Schema$LocalizedText[] | undefined;
+  if (notesJsonPath) {
+    if (!fs.existsSync(notesJsonPath)) {
+      throw new Error(`No existe el archivo de notas JSON: ${notesJsonPath}`);
+    }
+    const parsed = JSON.parse(fs.readFileSync(notesJsonPath, "utf8"));
+    if (!Array.isArray(parsed)) {
+      throw new Error("El archivo --notes-json debe ser un arreglo de { language, text }.");
+    }
+    customReleaseNotes = parsed.map((entry: { language?: string; text?: string }) => {
+      if (!entry.language || typeof entry.text !== "string") {
+        throw new Error("Cada nota en --notes-json debe tener 'language' y 'text'.");
+      }
+      if (entry.text.length > 500) {
+        throw new Error(
+          `Nota en '${entry.language}' supera los 500 caracteres (${entry.text.length}).`
+        );
+      }
+      return { language: entry.language, text: entry.text };
+    });
+  }
 
   const result = await withEdit(publisher, true, async (editId) => {
     const srcRes = await publisher.edits.tracks.get({
@@ -430,7 +453,10 @@ async function cmdPromote(
     const promotedRelease: androidpublisher_v3.Schema$TrackRelease = {
       name: latest.name,
       versionCodes: latest.versionCodes,
-      releaseNotes: latest.releaseNotes,
+      releaseNotes:
+        customReleaseNotes && customReleaseNotes.length > 0
+          ? customReleaseNotes
+          : latest.releaseNotes,
       status,
       ...(fractionStr ? { userFraction: Number(fractionStr) } : {}),
     };

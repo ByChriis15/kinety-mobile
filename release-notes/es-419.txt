@@ -1,4 +1,5 @@
-Novedades en Kinety 1.3.0:
-• Nueva función de Revisión Remota en vivo: visualiza pantallas en tiempo real mediante WebRTC directamente desde el móvil.
-• Anotaciones sobre lienzo (canvas) y promoción en lote de hallazgos a issues.
-• Mejoras de estabilidad y rendimiento para evitar bloqueos en sesiones en vivo.
+Novedades en Kinety 1.4.1:
+• Corrección crítica de estabilidad al iniciar la app en compilaciones de producción (Room/R8).
+• Nueva pestaña de Metas (Goals) con seguimiento de progreso y filtro por meta en issues.
+• Autocompletado y resaltado de @menciones en issues y comentarios.
+• Creación e invitaciones de workspaces, notificaciones nativas y deep links directos a issues.
