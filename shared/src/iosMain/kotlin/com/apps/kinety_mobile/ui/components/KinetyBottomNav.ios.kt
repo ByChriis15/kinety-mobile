@@ -101,6 +101,13 @@ private class KinetyTabBarDelegate(
     }
 }
 
+private class SimultaneousGestureDelegate : NSObject(), UIGestureRecognizerDelegateProtocol {
+    override fun gestureRecognizer(
+        gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWithGestureRecognizer: UIGestureRecognizer
+    ): Boolean = true
+}
+
 /**
  * Contenedor transparente para el [UITabBar] nativo con Liquid Glass en iOS 26+.
  * Replica el patrón de `LiquidGlassNavBar.swift`:
@@ -113,8 +120,9 @@ private class KinetyTabBarDelegate(
 private class LiquidGlassTabBarContainerView(
     val tabBar: UITabBar,
     private val onPillMetrics: (offsetY: Float, pillHeight: Float) -> Unit
-) : UIView(frame = CGRectZero.readValue()), UIGestureRecognizerDelegateProtocol {
+) : UIView(frame = CGRectZero.readValue()) {
 
+    private val gestureDelegate = SimultaneousGestureDelegate()
     private val impactFeedback = UIImpactFeedbackGenerator(style = UIImpactFeedbackStyle.UIImpactFeedbackStyleLight)
     private var dragHoverIndex: Int? = null
     private var lastOffsetY: Float = Float.NaN
@@ -134,7 +142,7 @@ private class LiquidGlassTabBarContainerView(
             cancelsTouchesInView = false
             delaysTouchesBegan = false
             delaysTouchesEnded = false
-            delegate = this@LiquidGlassTabBarContainerView
+            delegate = gestureDelegate
         }
         tabBar.addGestureRecognizer(pan)
     }
@@ -166,11 +174,6 @@ private class LiquidGlassTabBarContainerView(
         }
         return super.hitTest(point, withEvent)
     }
-
-    override fun gestureRecognizer(
-        gestureRecognizer: UIGestureRecognizer,
-        shouldRecognizeSimultaneouslyWithGestureRecognizer: UIGestureRecognizer
-    ): Boolean = true
 
     @ObjCAction
     fun handleTabBarPan(gesture: UIPanGestureRecognizer) {
