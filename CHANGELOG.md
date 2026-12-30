@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.6.0](https://github.com/ByChriis15/kinety-mobile/compare/v1.5.0...v1.6.0) (2026-12-30)
+
+
+### Features
+
+* **ios:** refine native UITabBar layout and positioning ([fa92a5f](https://github.com/ByChriis15/kinety-mobile/commit/fa92a5f0dc711ab52ccd8afc34628591b6c959c6))
+* **ios:** refine native UITabBar layout and positioning ([20452c7](https://github.com/ByChriis15/kinety-mobile/commit/20452c7fb0cb22dba9c40016dfc76bd374cf5754))
+
+
+### Bug Fixes
+
+* **ios:** add camera and microphone usage descriptions for WebRTC ([cbfce32](https://github.com/ByChriis15/kinety-mobile/commit/cbfce32108602cbca88b3bd8303f7177861f9db5))
+* **ios:** extract UIGestureRecognizerDelegate to avoid UIView override conflict ([2186239](https://github.com/ByChriis15/kinety-mobile/commit/21862397d22227a1b97f2c9e6212089089ef4231))
+* **ios:** refine Liquid Glass bottom nav bar layout and haptics ([10f33ed](https://github.com/ByChriis15/kinety-mobile/commit/10f33ed8ec97ea92481e2c03c47c7e74c75391f2))
+* **ios:** resolve iOS build errors and local env fallback ([3dc9da7](https://github.com/ByChriis15/kinety-mobile/commit/3dc9da713a242980b5403fdc8aab49a9170f93ce))
+
 ## [1.5.0](https://github.com/ByChriis15/kinety-mobile/compare/v1.4.1...v1.5.0) (2026-12-29)
 
 
